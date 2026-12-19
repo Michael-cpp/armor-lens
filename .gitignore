@@ -1,0 +1,25 @@
+# Build output and local build settings
+/build/
+/build.local.bat
+
+# Exported models
+/out/
+*.obj
+
+# Local clones of older projects
+/refs/
+
+# Anything extracted from or rendered from the game (Wargaming's data, not ours to publish)
+/samples/
+*.havok
+*.pkg
+/research/*.txt
+/research/*.log
+/research/renders/
+
+# Tooling
+__pycache__/
+*.pyc
+.vs/
+.vscode/
+.idea/

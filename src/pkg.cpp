@@ -1,6 +1,7 @@
 #include "pkg.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -17,15 +18,15 @@ static uint16_t rd16(const uint8_t* p) { return uint16_t(p[0] | (p[1] << 8)); }
 static uint32_t rd32(const uint8_t* p) { return uint32_t(p[0] | (p[1] << 8) | (p[2] << 16) | (uint32_t(p[3]) << 24)); }
 
 PkgArchive::PkgArchive(const std::string& path) : path_(path) {
-    fp_ = _wfopen(std::filesystem::u8path(path).wstring().c_str(), L"rb");
-    if (!fp_) throw std::runtime_error("cannot open " + path);
-    _fseeki64(fp_, 0, SEEK_END);
-    int64_t fileSize = _ftelli64(fp_);
+    in_.open(std::filesystem::u8path(path), std::ios::binary);
+    if (!in_) throw std::runtime_error("cannot open " + path);
+    in_.seekg(0, std::ios::end);
+    int64_t fileSize = (int64_t)in_.tellg();
     // End of central directory record: last 22..(22+65535) bytes.
     int64_t tailSize = std::min<int64_t>(fileSize, 22 + 65535);
     std::vector<uint8_t> tail((size_t)tailSize);
-    _fseeki64(fp_, fileSize - tailSize, SEEK_SET);
-    fread(tail.data(), 1, tail.size(), fp_);
+    in_.seekg(fileSize - tailSize);
+    in_.read((char*)tail.data(), (std::streamsize)tail.size());
     int64_t eocd = -1;
     for (int64_t i = tailSize - 22; i >= 0; --i)
         if (rd32(&tail[(size_t)i]) == 0x06054b50) { eocd = i; break; }
@@ -33,8 +34,9 @@ PkgArchive::PkgArchive(const std::string& path) : path_(path) {
     const uint8_t* e = &tail[(size_t)eocd];
     uint32_t count = rd16(e + 10), cdSize = rd32(e + 12), cdOffset = rd32(e + 16);
     std::vector<uint8_t> cd(cdSize);
-    _fseeki64(fp_, cdOffset, SEEK_SET);
-    fread(cd.data(), 1, cd.size(), fp_);
+    in_.seekg(cdOffset);
+    in_.read((char*)cd.data(), (std::streamsize)cd.size());
+    if (!in_) throw std::runtime_error("cannot read central directory of " + path);
     size_t p = 0;
     for (uint32_t i = 0; i < count && p + 46 <= cd.size(); ++i) {
         const uint8_t* h = &cd[p];
@@ -48,8 +50,6 @@ PkgArchive::PkgArchive(const std::string& path) : path_(path) {
         p += 46 + nlen + xlen + clen;
     }
 }
-
-PkgArchive::~PkgArchive() { if (fp_) fclose(fp_); }
 
 std::vector<std::string> PkgArchive::names() const {
     std::vector<std::string> v;
@@ -66,12 +66,13 @@ std::vector<uint8_t> PkgArchive::read(const std::string& name) const {
     const Entry& en = it->second;
     if (en.method != 0) throw std::runtime_error("compressed zip entries are not supported: " + name);
     uint8_t lh[30];
-    _fseeki64(fp_, (int64_t)en.localOffset, SEEK_SET);
-    if (fread(lh, 1, 30, fp_) != 30 || rd32(lh) != 0x04034b50) throw std::runtime_error("bad local header: " + name);
+    in_.clear();
+    in_.seekg((std::streamoff)en.localOffset);
+    if (!in_.read((char*)lh, 30) || rd32(lh) != 0x04034b50) throw std::runtime_error("bad local header: " + name);
     int64_t dataOff = (int64_t)en.localOffset + 30 + rd16(lh + 26) + rd16(lh + 28);
     std::vector<uint8_t> out(en.size);
-    _fseeki64(fp_, dataOff, SEEK_SET);
-    if (fread(out.data(), 1, out.size(), fp_) != out.size()) throw std::runtime_error("short read: " + name);
+    in_.seekg(dataOff);
+    if (!in_.read((char*)out.data(), (std::streamsize)out.size())) throw std::runtime_error("short read: " + name);
     return out;
 }
 

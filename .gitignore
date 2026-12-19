@@ -9,10 +9,18 @@
 # Local clones of older projects
 /refs/
 
-# Anything extracted from or rendered from the game (Wargaming's data, not ours to publish)
+# Anything extracted from or rendered from the game (Wargaming's data, never committed)
 /samples/
 *.havok
 *.pkg
+*.model
+*.visual
+*.visual_processed
+*.primitives
+*.primitives_processed
+*.dds
+*.wotreplay
+*.xml
 /research/*.txt
 /research/*.log
 /research/renders/
@@ -23,3 +31,7 @@ __pycache__/
 .vs/
 .vscode/
 .idea/
+
+# App settings (contain local paths)
+armor-lens.ini
+armor-lens-layout.ini

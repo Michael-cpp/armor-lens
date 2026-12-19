@@ -1,6 +1,7 @@
 // Reader for WoT .pkg archives (plain ZIP files, entries stored without compression).
 #pragma once
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -11,7 +12,6 @@ namespace wot {
 class PkgArchive {
 public:
     explicit PkgArchive(const std::string& path);
-    ~PkgArchive();
     PkgArchive(const PkgArchive&) = delete;
     PkgArchive& operator=(const PkgArchive&) = delete;
 
@@ -23,7 +23,7 @@ public:
 private:
     struct Entry { uint64_t localOffset; uint32_t size; uint16_t method; };
     std::string path_;
-    FILE* fp_ = nullptr;
+    mutable std::ifstream in_;
     std::unordered_map<std::string, Entry> entries_;  // lower-case path -> entry
 };
 

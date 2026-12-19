@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>armor-lens icon renderer</title>
+<style>
+  body { font: 14px system-ui, sans-serif; background: #888; margin: 16px; }
+  img { margin: 4px; vertical-align: bottom; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<!--
+  Renders the icon SVGs to PNG at every size the platforms need. Serve this folder over
+  http (e.g. `python -m http.server`), open the page, then call `renderAll()` in the console:
+  it returns {name: base64 PNG}. Save them as png/armor-lens-<size>.png, then run
+  tools/make_icons.py. Sizes up to 32 px use armor-lens-small.svg.
+-->
+<div id="out"></div>
+<script>
+const SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512, 1024];
+
+function load(src) {
+  return new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = src; });
+}
+
+async function render(size) {
+  const img = await load(size <= 32 ? 'armor-lens-small.svg' : 'armor-lens.svg');
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, size, size);
+  return c.toDataURL('image/png');
+}
+
+async function renderAll() {
+  const out = {};
+  const box = document.getElementById('out');
+  box.innerHTML = '';
+  for (const s of SIZES) {
+    const url = await render(s);
+    out['armor-lens-' + s + '.png'] = url.split(',')[1];
+    const im = document.createElement('img');
+    im.src = url;
+    box.appendChild(im);
+  }
+  return out;
+}
+renderAll();
+</script>
+</body>
+</html>

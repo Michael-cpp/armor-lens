@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- armor-lens app icon, simplified for 16-32 px: no seams, bolder lens. Original artwork. -->
+  <defs>
+    <clipPath id="lens"><circle cx="272" cy="252" r="150"/></clipPath>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="96" fill="#1b1f26"/>
+  <polygon points="40,392 150,104 470,140 484,432 196,492" fill="#3a414c"/>
+  <g clip-path="url(#lens)">
+    <polygon points="40,392 150,104 272,118 220,470" fill="#3fbf55"/>
+    <polygon points="272,118 366,128 346,448 220,470" fill="#f2cf35"/>
+    <polygon points="366,128 470,140 484,432 346,448" fill="#e5432a"/>
+  </g>
+  <circle cx="272" cy="252" r="150" fill="none" stroke="#f08a3c" stroke-width="46"/>
+  <line x1="384" y1="364" x2="458" y2="438" stroke="#f08a3c" stroke-width="64" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- armor-lens app icon (master, used for 48 px and up). Original artwork. -->
+  <defs>
+    <clipPath id="lens"><circle cx="282" cy="262" r="141"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#1b1f26"/>
+  <!-- the armor plate -->
+  <polygon points="70,384 166,128 442,160 454,416 205,467" fill="#3a414c"/>
+  <polyline points="70,384 166,128 442,160" fill="none" stroke="#4b5360" stroke-width="6" stroke-linejoin="round"/>
+  <!-- seen through the lens: thickness bands, as in the viewer -->
+  <g clip-path="url(#lens)">
+    <polygon points="70,384 166,128 282,141 230,448" fill="#3fbf55"/>
+    <polygon points="282,141 371,150 352,435 230,448" fill="#f2cf35"/>
+    <polygon points="371,150 442,160 454,416 352,435" fill="#e5432a"/>
+    <g stroke="#1b1f26" stroke-width="7" stroke-linecap="round">
+      <line x1="166" y1="128" x2="230" y2="448"/>
+      <line x1="282" y1="141" x2="230" y2="448"/>
+      <line x1="371" y1="150" x2="352" y2="435"/>
+    </g>
+  </g>
+  <!-- the lens -->
+  <circle cx="282" cy="262" r="141" fill="none" stroke="#f08a3c" stroke-width="30"/>
+  <line x1="388" y1="368" x2="446" y2="426" stroke="#f08a3c" stroke-width="40" stroke-linecap="round"/>
+</svg>

@@ -30,6 +30,10 @@ struct Vehicle {
 struct VehicleInfo {                      // one row of a nation's list.xml
     std::string nation, id, cls;
     int tier = 0;
+    std::string userString;               // "#usa_vehicles:A69_T110E5" (see Localizer)
+    std::string shortUserString;          // shorter name used by the tech tree, may be empty
+    std::string tags;                     // space-separated tags (class, premium, collectorVehicle, ...)
+    bool hasTag(const std::string& t) const;
 };
 
 // All vehicles of all nations (or one nation), sorted by nation, tier, id.

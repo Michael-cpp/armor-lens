@@ -13,28 +13,44 @@ armor-lens [game dir] [vehicle id]
 armor-lens --check-all [game dir]
 ```
 
-A native viewer: [sokol](https://github.com/floooh/sokol) for the window and graphics (Direct3D 11 on
+A native app: [sokol](https://github.com/floooh/sokol) for the window and graphics (Direct3D 11 on
 Windows, Metal on macOS, OpenGL 4.1 on Linux) and [Dear ImGui](https://github.com/ocornut/imgui) for the UI.
+Everything you see (vehicle images, flags, class icons, backgrounds, fonts, vehicle names) is read
+from your game installation at runtime.
 
-- **Vehicles** panel: the game folder (remembered in `armor-lens.ini` next to the exe), then every
-  vehicle with search and nation/class filters. Click one to load it.
+**Setup.** On first start, or when the saved folder is no longer valid, the app asks for the game
+folder. It looks in the usual install locations, offers a native "Browse..." dialog (zenity or
+kdialog on Linux) and checks the folder as you type, showing the client version and language.
+The folder is remembered in `armor-lens.ini` next to the exe; "Settings" changes it.
+
+**Tech tree.** Laid out like the game's: the nation flags on the left, a tier ruler with arrows on
+top, the research tree from the game's own layout files (`gui/flash/techtree/<nation>-tree.xml`),
+scrolling horizontally (mouse wheel, drag or arrows), with vehicle names in the client's language.
+Below it, a strip with two rows aligned to the tiers: premium vehicles (`<nation>-premium.xml`) and
+other vehicles that are in no tree (event, collector and removed vehicles; tutorial dummies and
+similar technical entries are left out). "Search vehicle" finds any vehicle and jumps to it.
+Click a vehicle to open it.
+
+**Viewer.** "< Tech tree" or Esc goes back to the same nation and position.
 - **Model** panel: chassis, turret and gun pickers (the gun list follows the turret), part toggles,
   triangle edges, "highlight primary armor", and colors by thickness scale or **by rank** (each
   distinct value gets its own step, listed in the legend).
 - Hovering a surface shows part, component, armor group, thickness and the primary flag.
 - Mouse: drag to rotate, right-drag to pan, wheel to zoom.
 
-The window layout is saved in `armor-lens-layout.ini`, also next to the exe.
+`armor-lens [game dir] [vehicle id]` opens the vehicle directly. The window layout is saved in
+`armor-lens-layout.ini`, also next to the exe.
 
 ### `--check-all`
 
-Opens no window. It parses every vehicle of every nation, decodes all their collision models and
-prints a report. The exit code is 0 when everything that exists parsed, 1 otherwise. Run it after
+Opens no window. It parses every vehicle of every nation, decodes all their collision models,
+checks every tech tree layout against the vehicle list, and prints a report. The exit code is 0 when everything that exists parsed, 1 otherwise. Run it after
 each game patch to see whether the formats changed (about 10 seconds for the whole client).
 
 ```
 1279 vehicles: 1277 ok, 2 without collision files, 0 failed
 6253 collision files, 4370527 triangles decoded
+538 tech tree nodes, 0 problems
 RESULT: OK
 ```
 
@@ -120,8 +136,15 @@ hkRootLevelContainer → hkMemoryResourceContainer.resourceHandles[]
 - `src/havok_tag.*`: generic Havok tagfile reader (types, items, field access by name)
 - `src/collision.*`: armor mesh extraction (compressed mesh decoding)
 - `src/vehicle.*`: vehicle definitions, module lists and assembling a configuration
-- `src/app/`: the app (`app.cpp`, hand-written shaders for each backend in `shaders.h`, Windows manifest)
-- `third_party/`: vendored sokol and Dear ImGui, unchanged (versions in `third_party/README.md`)
+- `src/techtree.*`: tech tree layouts; `src/localization.*`: `.mo` text catalogs; `src/gamedir.*`: finding and checking the game folder
+- `src/app/`: the app: `app.cpp` (screens, setup, `--check-all`), `tree_view.*` (tech tree),
+  `viewer.*` (3D viewer), `textures.*` (PNG icons), `folder_picker.*` (native dialogs),
+  `shaders.h` (hand-written shaders for each backend), Windows manifest
+- `third_party/`: vendored sokol, Dear ImGui and stb_image, unchanged (versions in `third_party/README.md`)
+- `assets/icon/`: the app icon. `armor-lens.svg` is the master artwork (`armor-lens-small.svg` is the
+  simplified version for 16-32 px). `render.html` renders both to `png/`, and `tools/make_icons.py`
+  packs them into `armor-lens.ico` (embedded in the Windows exe), `armor-lens.icns` (macOS) and
+  `src/app/icon_data.h` (the window icon on every platform).
 - `research/`: the Python scripts used to reverse-engineer the format (`tagreader.py`, `export.py`, `render.py`, `pxml.py`, ...).
   They read files you extract from the game yourself and write their output locally.
 

@@ -64,6 +64,12 @@ void readComponent(const XmlNode& node, const XmlNode* fallback, Component& c) {
 
 }  // namespace
 
+bool VehicleInfo::hasTag(const std::string& t) const {
+    for (auto& w : split(tags))
+        if (w == t) return true;
+    return false;
+}
+
 std::vector<VehicleInfo> listVehicles(const PackageSet& pkgs, const std::string& nationFilter) {
     std::vector<VehicleInfo> rows;
     for (auto& path : pkgs.list(kVehicleDefs, "/list.xml")) {
@@ -72,9 +78,14 @@ std::vector<VehicleInfo> listVehicles(const PackageSet& pkgs, const std::string&
         auto list = parsePackedXml(pkgs.read(path));
         for (auto& e : list->children) {
             if (e->name.find(':') != std::string::npos) continue;  // xmlns:xmlref
-            VehicleInfo r{nation, e->name, "?", 0};
+            VehicleInfo r;
+            r.nation = nation;
+            r.id = e->name;
+            r.cls = "?";
             if (auto l = e->child("level")) r.tier = atoi(l->text().c_str());
-            if (auto t = e->child("tags")) r.cls = vehicleClass(t->text());
+            if (auto t = e->child("tags")) { r.tags = t->text(); r.cls = vehicleClass(r.tags); }
+            if (auto u = e->child("userString")) r.userString = u->text();
+            if (auto u = e->child("shortUserString")) r.shortUserString = u->text();
             rows.push_back(r);
         }
     }

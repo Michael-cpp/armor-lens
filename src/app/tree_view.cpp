@@ -47,6 +47,39 @@ void imageFit(ImDrawList* dl, const Texture& tex, ImVec2 c, float w, float h, Im
     dl->AddImage(tex.id(), ImVec2(c.x - hw, c.y - hh), ImVec2(c.x + hw, c.y + hh), ImVec2(0, 0), ImVec2(1, 1), tint);
 }
 
+// Draws `tex` fitted into w x h around c, faded by an elliptical mask like the CSS
+// radial-gradient(rx ry at cx cy, black 0%, transparent 100%) the game uses for its node hover.
+// All mask values are fractions of the box. Per-vertex alpha on a fine grid gives the falloff.
+void imageRadialMask(ImDrawList* dl, const Texture& tex, ImVec2 c, float w, float h, float cx = 0.60f,
+                     float cy = 0.5365f, float rx = 0.617f, float ry = 0.375f) {
+    if (!tex.valid()) return;
+    float s = std::min(w / tex.width, h / tex.height);
+    float bw = tex.width * s, bh = tex.height * s;
+    ImVec2 a(c.x - bw / 2, c.y - bh / 2);
+    const int n = 24;
+    dl->PushTexture(tex.id());
+    dl->PrimReserve(n * n * 6, (n + 1) * (n + 1));
+    unsigned int base = dl->_VtxCurrentIdx;
+    for (int j = 0; j <= n; ++j)
+        for (int i = 0; i <= n; ++i) {
+            float u = (float)i / n, v = (float)j / n;
+            float du = (u - cx) / rx, dv = (v - cy) / ry;
+            float alpha = std::clamp(1.0f - std::sqrt(du * du + dv * dv), 0.0f, 1.0f);
+            dl->PrimWriteVtx(ImVec2(a.x + u * bw, a.y + v * bh), ImVec2(u, v), IM_COL32(255, 255, 255, (int)(alpha * 255)));
+        }
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            unsigned int k = base + j * (n + 1) + i;
+            dl->PrimWriteIdx((ImDrawIdx)k);
+            dl->PrimWriteIdx((ImDrawIdx)(k + 1));
+            dl->PrimWriteIdx((ImDrawIdx)(k + n + 1));
+            dl->PrimWriteIdx((ImDrawIdx)(k + 1));
+            dl->PrimWriteIdx((ImDrawIdx)(k + n + 2));
+            dl->PrimWriteIdx((ImDrawIdx)(k + n + 1));
+        }
+    dl->PopTexture();
+}
+
 void text(ImDrawList* dl, ImFont* f, float size, ImVec2 p, ImU32 col, const std::string& s) {
     dl->AddText(f, size, p, col, s.c_str());
 }
@@ -287,9 +320,9 @@ void TreeView::drawRuler(Context& ctx, float x0, float x1, float y) {
 bool TreeView::drawNode(Context& ctx, const wot::VehicleInfo& v, float cx, float cy, float rowH, bool premiumStyle) {
     Game& g = *ctx.game;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float imgW = 120, imgH = 96;  // the x120x96 render at its native size
+    const float imgW = 80, imgH = 64;  // the x120x96 render at 2/3 size, like the game's nodes
     float half = std::min(30.0f, rowH / 2 - 1);  // never taller than the row: one node hovered at a time
-    ImVec2 hitA(cx - 64, cy - half), hitB(cx + 100, cy + half);
+    ImVec2 hitA(cx - 50, cy - half), hitB(cx + 90, cy + half);
     ImGui::SetCursorScreenPos(hitA);
     ImGui::PushID(v.id.c_str());
     bool clicked = ImGui::InvisibleButton("##node", ImVec2(hitB.x - hitA.x, hitB.y - hitA.y));
@@ -297,11 +330,13 @@ bool TreeView::drawNode(Context& ctx, const wot::VehicleInfo& v, float cx, float
     ImGui::PopID();
     if (hovered) hovered_ = v.id;
 
-    ImVec2 imgC(cx - 8, cy - 4);
+    ImVec2 imgC(cx, cy - 2);
     if (hovered) {
-        const Texture& glow = ctx.textures.get(*g.pkgs, premiumStyle ? "gui/maps/icons/tech_tree/vehicle_hover_premium.png"
-                                                                     : "gui/maps/icons/tech_tree/vehicle_hover.png");
-        imageFit(dl, glow, imgC, imgW * 1.5f, imgH * 1.5f);
+        // The game's dotted hover floor in the node box, faded by the game's radial mask (tech tree CSS).
+        // Box measured against a game screenshot (1920 px): 110 x 88, centered 10 px right of the tank.
+        const Texture& floor = ctx.textures.get(*g.pkgs, premiumStyle ? "gui/maps/icons/tech_tree/vehicle_hover_premium.png"
+                                                                      : "gui/maps/icons/tech_tree/vehicle_hover.png");
+        imageRadialMask(dl, floor, ImVec2(imgC.x + 10, imgC.y - 1), 110, 88);
     }
     if (v.id == highlight_ && ImGui::GetTime() < highlightUntil_) {
         float a = 0.5f + 0.5f * std::sin((float)ImGui::GetTime() * 8);
@@ -312,11 +347,11 @@ bool TreeView::drawNode(Context& ctx, const wot::VehicleInfo& v, float cx, float
 
     // class mark + tier, upper left
     const Texture& cls = ctx.textures.get(*g.pkgs, classIconPath(v.cls, premiumStyle));
-    imageFit(dl, cls, ImVec2(cx - 54, cy - 24), 18, 18);
-    text(dl, ctx.fonts.title, 16, ImVec2(cx - 43, cy - 33), premiumStyle ? kGold : kTierColor, romanTier(v.tier));
+    imageFit(dl, cls, ImVec2(cx - 44, cy - 16), 16, 16);
+    text(dl, ctx.fonts.title, 15, ImVec2(cx - 34, cy - 24), premiumStyle ? kGold : kTierColor, romanTier(v.tier));
     // name, right of the image
     std::string name = g.displayName(v.id);
-    text(dl, ctx.fonts.bold, 14, ImVec2(cx + 22, cy + 1), hovered ? IM_COL32(255, 255, 255, 255) : (premiumStyle ? kGold : kNameColor), name);
+    text(dl, ctx.fonts.bold, 14, ImVec2(cx + 7, cy + 1), hovered ? IM_COL32(255, 255, 255, 255) : (premiumStyle ? kGold : kNameColor), name);
 
     if (hovered) {
         ImGui::BeginTooltip();
@@ -341,7 +376,7 @@ std::string TreeView::drawTree(Context& ctx, float x0, float x1, float top, floa
 
     columns_ = std::max(t.columns, 11);
     viewWidth_ = x1 - x0;
-    columnWidth_ = std::max(130.0f, viewWidth_ / 7);
+    columnWidth_ = 163;  // the game's column pitch: all 11 tiers fit a 1920 px window
     float maxScroll = std::max(0.0f, columns_ * columnWidth_ - viewWidth_);
     float& target = scrollTarget_[nation];
     float& scroll = scroll_[nation];
@@ -439,8 +474,8 @@ std::string TreeView::drawStrip(Context& ctx, float x0, float x1, float top, flo
                 ImGui::PopID();
                 if (hov) dl->AddRectFilled(a, b, IM_COL32(255, 210, 140, 40), 4);
                 imageFit(dl, ctx.textures.get(*g.pkgs, classIconPath(v->cls, premium)), ImVec2(a.x + 9, a.y + 14), 16, 16);
-                imageFit(dl, ctx.textures.first(*g.pkgs, {vehicleIconPath(*v), vehicleIconFallback(*v)}), ImVec2(a.x + 46, a.y + 13), 66, 53);
-                text(dl, ctx.fonts.bold, 13, ImVec2(a.x + 76, a.y + 7), hov ? IM_COL32_WHITE : (premium ? kGold : kNameColor),
+                imageFit(dl, ctx.textures.first(*g.pkgs, {vehicleIconPath(*v), vehicleIconFallback(*v)}), ImVec2(a.x + 42, a.y + 13), 54, 43);  // a bit smaller than tree nodes: strip rows are stacked
+                text(dl, ctx.fonts.bold, 13, ImVec2(a.x + 66, a.y + 7), hov ? IM_COL32_WHITE : (premium ? kGold : kNameColor),
                      g.displayName(v->id));
                 if (hov) {
                     ImGui::BeginTooltip();

@@ -101,3 +101,14 @@ hkRootLevelContainer → hkMemoryResourceContainer.resourceHandles[]
 - Gun pitch, turret yaw and hull/turret yaw limits are not applied.
 - Internal modules (ammo rack, engine, …) are not extracted. They may be in the other physics
   systems or in the `collision/` (server) models.
+
+## License
+
+Copyright (C) 2026 Michael-cpp
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. See [LICENSE](LICENSE).
+
+World of Tanks and its game data are property of Wargaming. This project contains none of it;
+it only reads a game installation you already have.

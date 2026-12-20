@@ -21,7 +21,7 @@ const char* kParts[4] = {"Chassis", "Hull", "Turret", "Gun"};
 const float kModuleColor[3] = {0.29f, 0.64f, 0.87f};
 const float kZeroColor[3] = {0.42f, 0.48f, 0.55f};
 const float kDimColor[3] = {0.30f, 0.31f, 0.34f};
-constexpr float kTopBar = 44;
+constexpr float kTopBar = 64;  // the overlay header's height (no background)
 
 V3 add(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 V3 sub(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -277,33 +277,62 @@ bool Viewer::ui(Context& ctx) {
     ImGuiIO& io = ImGui::GetIO();
     bool back = ImGui::IsKeyPressed(ImGuiKey_Escape) && !io.WantTextInput;
 
-    // top bar
-    ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, kTopBar));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    // Top bar as an overlay: no background (only a soft fade from the top edge for legibility), so
+    // the 3D view uses the whole window. Only the back button takes the mouse; the vehicle header
+    // is drawn on the background layer and never blocks orbiting / panning.
+    const float W = io.DisplaySize.x;
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(W, kTopBar + 24), IM_COL32(10, 11, 14, 170), IM_COL32(10, 11, 14, 170),
+                                IM_COL32(10, 11, 14, 0), IM_COL32(10, 11, 14, 0));
+
+    // back: chevron + "TECH TREE" (a small window so only this area captures the mouse)
+    const char* crumb = "TECH TREE";
+    const float crumbSize = 18;
+    ImVec2 cs = ctx.fonts.bold->CalcTextSizeA(crumbSize, FLT_MAX, 0, crumb);
+    const float bx = 14, bw = 34 + cs.x + 16, bh = kTopBar - 16;
+    ImGui::SetNextWindowPos(ImVec2(bx, 8));
+    ImGui::SetNextWindowSize(ImVec2(bw, bh));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(18, 20, 24, 235));
-    ImGui::Begin("##viewerbar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::SetCursorPos(ImVec2(12, 9));
-    if (ImGui::Button("<  Tech tree")) back = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the tech tree (Esc)");
-    const wot::VehicleInfo* info = g.info(id_);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    float x = ImGui::GetItemRectMax().x + 18;
-    if (info) {
-        const Texture& flag = ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/nations/" + info->nation + ".png");
-        if (flag.valid()) dl->AddImage(flag.id(), ImVec2(x, 11), ImVec2(x + 33, 34));
-        x += 42;
-        std::string name = g.displayName(id_, false);
-        dl->AddText(ctx.fonts.bold, 18, ImVec2(x, 11), IM_COL32(235, 236, 238, 255), name.c_str());
-        x += ctx.fonts.bold->CalcTextSizeA(18, FLT_MAX, 0, name.c_str()).x + 14;
-        char sub[96];
-        snprintf(sub, sizeof sub, "Tier %s  -  %s", romanTier(info->tier), className(info->cls));
-        dl->AddText(ctx.fonts.ui, 15, ImVec2(x, 14), IM_COL32(150, 154, 160, 255), sub);
-    }
+    ImGui::Begin("##viewerback", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                              ImGuiWindowFlags_NoBackground);
+    if (ImGui::InvisibleButton("##back", ImVec2(bw, bh))) back = true;
+    bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    if (hov) ImGui::SetTooltip("Back to the tech tree (Esc)");
     ImGui::End();
-    ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
+    const float cy = kTopBar / 2;
+    const char* icon = act ? "gui/maps/icons/header_footer/backNavigation_medium_active.png"
+                     : hov ? "gui/maps/icons/header_footer/backNavigation_medium_hover.png"
+                           : "gui/maps/icons/header_footer/backNavigation_medium_default.png";
+    const Texture& chevron = ctx.textures.get(*g.pkgs, icon);
+    if (chevron.valid()) dl->AddImage(chevron.id(), ImVec2(bx - 22, cy - 40), ImVec2(bx + 58, cy + 40));
+    dl->AddText(ctx.fonts.bold, crumbSize, ImVec2(bx + 34, cy - cs.y / 2), hov ? IM_COL32(230, 232, 236, 255) : IM_COL32(150, 154, 160, 255), crumb);
+    float x = bx + bw + 12;
+    dl->AddLine(ImVec2(x, cy - 16), ImVec2(x, cy + 16), IM_COL32(255, 255, 255, 50));
+    x += 22;
+
+    // the vehicle, like the game's vehicle header: flag, tier, class mark, name, all in the
+    // condensed title font (premium vehicles in the game's premium colors)
+    const wot::VehicleInfo* info = g.info(id_);
+    if (info) {
+        bool premium = g.trees.count(info->nation) && g.trees[info->nation].premium.find(info->id);
+        const float fs = 36;
+        const Texture& flag = ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/nations/" + info->nation + ".png");
+        if (flag.valid()) dl->AddImage(flag.id(), ImVec2(x, cy - 19), ImVec2(x + 54, cy + 19));
+        x += 54 + 18;
+        const char* tier = romanTier(info->tier);
+        ImVec2 ts = ctx.fonts.title->CalcTextSizeA(fs, FLT_MAX, 0, tier);
+        dl->AddText(ctx.fonts.title, fs, ImVec2(x, cy - ts.y / 2), premium ? IM_COL32(232, 190, 110, 255) : IM_COL32(214, 214, 216, 255), tier);
+        x += ts.x + 16;
+        const Texture& cls = ctx.textures.get(*g.pkgs, classIconPath(info->cls, premium));
+        if (cls.valid()) dl->AddImage(cls.id(), ImVec2(x, cy - 15), ImVec2(x + 30, cy + 15));
+        x += 30 + 16;
+        std::string name = g.displayName(id_, false);
+        ImVec2 ns = ctx.fonts.title->CalcTextSizeA(fs, FLT_MAX, 0, name.c_str());
+        dl->AddText(ctx.fonts.title, fs, ImVec2(x, cy - ns.y / 2), premium ? IM_COL32(255, 228, 192, 255) : IM_COL32(240, 240, 242, 255),
+                    name.c_str());
+    }
 
     modelPanel(ctx, kTopBar + 10);
 

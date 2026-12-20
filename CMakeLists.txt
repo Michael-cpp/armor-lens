@@ -48,7 +48,7 @@ if(WIN32)
   target_link_libraries(armor-lens-ui PUBLIC d3d11 dxgi ole32 shell32)
 elseif(APPLE)
   target_compile_definitions(armor-lens-ui PUBLIC SOKOL_METAL)
-  set_source_files_properties(src/app/sokol_impl.cpp src/app/folder_picker.cpp PROPERTIES COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+  set_source_files_properties(src/app/sokol_impl.cpp src/app/folder_picker.cpp src/app/window_limits.cpp PROPERTIES COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
   target_link_libraries(armor-lens-ui PUBLIC
     "-framework Cocoa" "-framework QuartzCore" "-framework Metal" "-framework MetalKit")
 else()
@@ -69,6 +69,7 @@ add_executable(armor-lens
   src/app/tree_view.cpp
   src/app/viewer.cpp
   src/app/folder_picker.cpp
+  src/app/window_limits.cpp
 )
 if(WIN32)
   target_sources(armor-lens PRIVATE src/app/armor-lens.manifest src/app/armor-lens.rc)

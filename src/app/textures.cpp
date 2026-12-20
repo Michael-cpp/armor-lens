@@ -1,5 +1,6 @@
 #include "textures.h"
 
+#include <algorithm>
 #include <vector>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -30,14 +31,37 @@ bool decodePng(const unsigned char* data, size_t size, std::vector<unsigned char
 ImTextureID Texture::id() const { return (ImTextureID)simgui_imtextureid(view); }
 
 const Texture& TextureCache::get(const wot::PackageSet& pkgs, const std::string& path) {
-    auto it = cache_.find(path);
+    return get(pkgs, path, TexEffect::None);
+}
+
+const Texture& TextureCache::get(const wot::PackageSet& pkgs, const std::string& path, TexEffect effect) {
+    std::string key = path + "#" + std::to_string((int)effect);
+    auto it = cache_.find(key);
     if (it != cache_.end()) return it->second;
-    Texture& t = cache_[path];
+    Texture& t = cache_[key];
     std::vector<uint8_t> png;
     if (!pkgs.find(path, png)) return t;
     int w = 0, h = 0, n = 0;
     stbi_uc* rgba = stbi_load_from_memory(png.data(), (int)png.size(), &w, &h, &n, 4);
     if (!rgba) return t;
+    for (size_t i = 0, count = (size_t)w * h; i < count && effect != TexEffect::None; ++i) {
+        stbi_uc* px = rgba + i * 4;
+        if (effect == TexEffect::Screen) {
+            // Screen blending adds light: black adds nothing. With normal alpha blending the same
+            // result (on a dark background) comes from alpha = brightest channel, color / alpha.
+            float a = px[3] / 255.0f;
+            float r = px[0] / 255.0f * a, g = px[1] / 255.0f * a, b = px[2] / 255.0f * a;
+            float m = std::max({r, g, b});
+            px[3] = (stbi_uc)(m * 255 + 0.5f);
+            if (m > 0) {
+                px[0] = (stbi_uc)(r / m * 255 + 0.5f);
+                px[1] = (stbi_uc)(g / m * 255 + 0.5f);
+                px[2] = (stbi_uc)(b / m * 255 + 0.5f);
+            }
+        } else if (effect == TexEffect::Bright130) {
+            for (int c = 0; c < 3; ++c) px[c] = (stbi_uc)std::min(255, px[c] * 13 / 10);
+        }
+    }
     sg_image_desc d = {};
     d.width = w;
     d.height = h;

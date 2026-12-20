@@ -21,8 +21,16 @@ struct Texture {
     ImTextureID id() const;
 };
 
+// Pixel transforms applied once when a texture is loaded.
+enum class TexEffect {
+    None,
+    Screen,      // for CSS `mix-blend-mode: screen`: alpha = brightest channel, color / alpha
+    Bright130,   // CSS `filter: brightness(1.3)`
+};
+
 class TextureCache {
 public:
+    const Texture& get(const wot::PackageSet& pkgs, const std::string& path, TexEffect effect);
     // The texture for a package path, loaded on first use. Missing or broken files give an
     // invalid texture (and are not retried).
     const Texture& get(const wot::PackageSet& pkgs, const std::string& path);

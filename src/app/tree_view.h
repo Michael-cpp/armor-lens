@@ -28,8 +28,11 @@ private:
 
     std::string drawTopBar(Context& ctx);
     void drawSidebar(Context& ctx, float top, float bottom);
-    std::string drawTree(Context& ctx, float x0, float x1, float y0, float y1);
+    std::string drawTree(Context& ctx, float x0, float x1, float y0, float y1, float hoverBottom);
     std::string drawStrip(Context& ctx, float x0, float x1, float y0, float y1);
+    // The strip below the tree; slides up on hover to show every premium and other vehicle.
+    std::string drawPanel(Context& ctx, float x0, float x1, float collapsedTop, float bottom);
+    std::string drawExpanded(Context& ctx, float x0, float x1, float top, float bottom, float e);
     bool drawNode(Context& ctx, const wot::VehicleInfo& v, float cx, float cy, float rowH, bool premiumStyle);
     void drawRuler(Context& ctx, float x0, float x1, float y);
 
@@ -44,6 +47,11 @@ private:
     double highlightUntil_ = 0;
     std::string hovered_;
     bool dragging_ = false;
+    float panelT_ = 0;              // 0 = collapsed, 1 = expanded (animated)
+    float panelTop_ = 1e9f;         // the panel's current top edge (from the last frame)
+    float panelScroll_ = 0;         // vertical scroll of the expanded panel
+    bool stripPopupOpen_ = false;   // a strip "+N more" list is open: keep the panel open
+    std::string panelNation_;       // reset the scroll when the nation changes
 };
 
 }  // namespace app

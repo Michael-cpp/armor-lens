@@ -5,6 +5,7 @@
 //        armor-lens --check-all [game dir]       parses every vehicle and layout, prints a report
 // The game directory is remembered in armor-lens.ini next to the exe.
 #include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -31,6 +32,7 @@
 #include "icon_data.h"
 #include "tree_view.h"
 #include "viewer.h"
+#include "window_limits.h"
 
 namespace fs = std::filesystem;
 using namespace app;
@@ -167,7 +169,125 @@ void openVehicle(const std::string& id) {
     else S.openError = S.ctx.game->displayName(id, false) + ":\n" + err;
 }
 
-// ============================================================== setup screen
+// ============================================================== setup / settings screen
+// Shown before a game folder is known, so it uses no game resources: everything is drawn here,
+// with ImGui's built-in font, in the colors of the game-style tech tree.
+
+namespace ui {
+
+const ImU32 kTextPrimary = IM_COL32(236, 232, 224, 255);
+const ImU32 kTextSecondary = IM_COL32(178, 175, 171, 255);
+const ImU32 kTextMuted = IM_COL32(140, 138, 134, 255);
+
+ImFont* baseFont() { return ImGui::GetIO().Fonts->Fonts[0]; }  // the built-in vector font
+
+void textAt(ImDrawList* dl, float size, ImVec2 p, ImU32 col, const char* t) { dl->AddText(baseFont(), size, p, col, t); }
+ImVec2 textSize(float size, const char* t) { return baseFont()->CalcTextSizeA(size, FLT_MAX, 0, t); }
+
+// Background like the tech tree: dark blue-grey, darker edges, a faint chevron band.
+void background(ImDrawList* dl, float W, float H) {
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(W, H / 2), IM_COL32(22, 25, 30, 255), IM_COL32(22, 25, 30, 255),
+                                IM_COL32(31, 35, 42, 255), IM_COL32(31, 35, 42, 255));
+    dl->AddRectFilledMultiColor(ImVec2(0, H / 2), ImVec2(W, H), IM_COL32(31, 35, 42, 255), IM_COL32(31, 35, 42, 255),
+                                IM_COL32(20, 22, 27, 255), IM_COL32(20, 22, 27, 255));
+    float cy = H * 0.55f, hh = 46;
+    for (float x = -40; x < W + 60; x += 64) {
+        ImVec2 pts[6] = {ImVec2(x, cy - hh), ImVec2(x + 22, cy - hh), ImVec2(x + 52, cy), ImVec2(x + 22, cy + hh),
+                         ImVec2(x, cy + hh), ImVec2(x + 30, cy)};
+        dl->AddConvexPolyFilled(pts, 6, IM_COL32(255, 255, 255, 5));
+    }
+}
+
+void topBar(ImDrawList* dl, float W, const char* section) {
+    const float h = 44;
+    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, h), IM_COL32(18, 20, 24, 235));
+    dl->AddLine(ImVec2(0, h), ImVec2(W, h), IM_COL32(60, 64, 70, 255));
+    textAt(dl, 15, ImVec2(22, 14), IM_COL32(220, 222, 226, 255), "ARMOR-LENS");
+    float x = 22 + textSize(15, "ARMOR-LENS").x + 14;
+    dl->AddLine(ImVec2(x, 12), ImVec2(x, h - 12), IM_COL32(70, 74, 80, 255));
+    textAt(dl, 15, ImVec2(x + 14, 14), IM_COL32(120, 124, 130, 255), section);
+}
+
+// Game-like buttons: primary is the orange-red gradient, secondary a dark outlined one.
+bool button(const char* id, const char* label, ImVec2 size, bool primary, bool enabled = true) {
+    ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + size.x, a.y + size.y);
+    bool pressed = ImGui::InvisibleButton(id, size) && enabled;
+    bool hov = enabled && ImGui::IsItemHovered(), act = enabled && ImGui::IsItemActive();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (primary && enabled) {
+        ImU32 top = act ? IM_COL32(170, 76, 24, 255) : hov ? IM_COL32(226, 112, 42, 255) : IM_COL32(200, 94, 32, 255);
+        ImU32 bot = act ? IM_COL32(120, 44, 12, 255) : hov ? IM_COL32(164, 64, 20, 255) : IM_COL32(140, 54, 16, 255);
+        dl->AddRectFilledMultiColor(a, b, top, top, bot, bot);
+        dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + 1), IM_COL32(255, 200, 150, hov ? 120 : 80));
+        dl->AddRect(a, b, IM_COL32(255, 170, 110, 70), 2);
+    } else if (primary) {
+        dl->AddRectFilled(a, b, IM_COL32(60, 62, 66, 255), 2);
+        dl->AddRect(a, b, IM_COL32(255, 255, 255, 20), 2);
+    } else {
+        dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, act ? 26 : hov ? 18 : 8), 2);
+        dl->AddRect(a, b, IM_COL32(255, 255, 255, hov ? 70 : 40), 2);
+    }
+    const float fs = 15;
+    ImVec2 ts = textSize(fs, label);
+    ImU32 col = !enabled ? IM_COL32(130, 130, 132, 255) : primary ? IM_COL32(255, 242, 228, 255) : (hov ? kTextPrimary : IM_COL32(210, 206, 200, 255));
+    textAt(dl, fs, ImVec2(a.x + (size.x - ts.x) / 2, a.y + (size.y - ts.y) / 2), col, label);
+    return pressed;
+}
+
+// Single-line input in the style of the search field.
+bool field(const char* id, char* buf, size_t len, float width, float height) {
+    ImGui::PushFont(baseFont(), 16);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, (height - ImGui::GetFontSize()) / 2));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 90));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(0, 0, 0, 110));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(0, 0, 0, 130));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 40));
+    ImGui::PushStyleColor(ImGuiCol_Text, kTextPrimary);
+    ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, IM_COL32(178, 175, 171, 110));
+    ImGui::SetNextItemWidth(width);
+    bool enter = ImGui::InputText(id, buf, len, ImGuiInputTextFlags_EnterReturnsTrue);
+    bool active = ImGui::IsItemActive(), hov = ImGui::IsItemHovered();
+    if (active || hov) ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                         IM_COL32(255, 255, 255, active ? 110 : 70), 2);
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(3);
+    ImGui::PopFont();
+    return enter;
+}
+
+void label(const char* t) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    textAt(ImGui::GetWindowDrawList(), 13, p, kTextSecondary, t);
+    ImGui::Dummy(ImVec2(textSize(13, t).x, 13 + 8));
+}
+
+void divider(float width) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImU32 mid = IM_COL32(255, 255, 255, 30), edge = IM_COL32(255, 255, 255, 0);
+    dl->AddRectFilledMultiColor(ImVec2(p.x, p.y), ImVec2(p.x + width / 2, p.y + 1), edge, mid, mid, edge);
+    dl->AddRectFilledMultiColor(ImVec2(p.x + width / 2, p.y), ImVec2(p.x + width, p.y + 1), mid, edge, edge, mid);
+    ImGui::Dummy(ImVec2(width, 1));
+}
+
+// A status line with a colored dot.
+void status(ImU32 color, const std::string& t, float width) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddCircleFilled(ImVec2(p.x + 5, p.y + 9), 4, color);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + 18, p.y));
+    ImGui::PushFont(baseFont(), 15);
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width - 18);
+    ImGui::TextUnformatted(t.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+}
+
+}  // namespace ui
 
 void setupScreen() {
     ImGuiIO& io = ImGui::GetIO();
@@ -175,63 +295,97 @@ void setupScreen() {
         S.checkedDir = S.dirBuf;
         S.check = wot::inspectGameDir(S.dirBuf);
     }
-    const float w = 640;
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(w, 0));
+    const float W = io.DisplaySize.x, H = io.DisplaySize.y;
+    ImDrawList* bg = ImGui::GetBackgroundDrawList();
+    ui::background(bg, W, H);
+    ui::topBar(bg, W, "SETTINGS");
+
+    const float panelW = std::min(680.0f, W - 80), pad = 32, inner = panelW - 2 * pad;
+    ImGui::SetNextWindowPos(ImVec2(W / 2, (H + 44) / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(panelW, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, 28));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 2);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 12));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(14, 16, 20, 225));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 24));
     ImGui::Begin("##setup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                          ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::PushFont(nullptr, 26);
-    ImGui::TextUnformatted("armor-lens");
-    ImGui::PopFont();
-    ImGui::TextDisabled("World of Tanks armor collision model viewer");
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Select your World of Tanks folder");
-    ImGui::SetNextItemWidth(-110);
-    bool enter = ImGui::InputText("##dir", S.dirBuf, sizeof S.dirBuf, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    // title
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ui::textAt(dl, 28, p, ui::kTextPrimary, "SETTINGS");
+    ui::textAt(dl, 14, ImVec2(p.x, p.y + 42), ui::kTextMuted, "World of Tanks armor collision model viewer");
+    ImGui::Dummy(ImVec2(inner, 42 + 16));
+    ui::divider(inner);
+    ImGui::Dummy(ImVec2(0, 4));
+
+    // game folder
+    ui::label("GAME FOLDER");
+    const float rowH = 36, browseW = 120;
+    bool enter = ui::field("##dir", S.dirBuf, sizeof S.dirBuf, inner - browseW - 10, rowH);
     ImGui::SameLine();
-    if (ImGui::Button("Browse...", ImVec2(-1, 0))) {
+    if (ui::button("##browse", "BROWSE...", ImVec2(browseW, rowH), false)) {
         bool available = true;
         std::string picked = pickFolder("Select your World of Tanks folder", S.dirBuf, &available);
         if (!picked.empty()) snprintf(S.dirBuf, sizeof S.dirBuf, "%s", picked.c_str());
         S.pickerNote = available ? "" : "No folder dialog is available on this system (install zenity or kdialog). Type the path instead.";
     }
-    if (!S.pickerNote.empty()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", S.pickerNote.c_str());
-
+    if (!S.pickerNote.empty()) ui::status(IM_COL32(235, 180, 90, 255), S.pickerNote, inner);
     if (S.check.ok) {
-        std::string what = "World of Tanks";
+        std::string what = "Found: World of Tanks";
         if (!S.check.realm.empty()) what += " " + S.check.realm;
         if (!S.check.version.empty()) what += ", " + S.check.version;
         if (!S.check.language.empty()) what += ", language " + S.check.language;
-        ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1), "Found: %s", what.c_str());
+        ui::status(IM_COL32(126, 200, 110, 255), what, inner);
     } else if (S.dirBuf[0]) {
-        ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", S.check.error.c_str());
+        ui::status(IM_COL32(232, 96, 74, 255), S.check.error, inner);
+    } else {
+        ui::status(ui::kTextMuted, "Select the folder that contains res/packages.", inner);
     }
 
+    // detected installations
     if (!S.detected.empty()) {
-        ImGui::Spacing();
-        ImGui::TextDisabled("Found on this computer:");
-        for (auto& d : S.detected)
-            if (ImGui::Selectable(d.c_str(), d == S.dirBuf)) snprintf(S.dirBuf, sizeof S.dirBuf, "%s", d.c_str());
+        ImGui::Dummy(ImVec2(0, 2));
+        ui::label("FOUND ON THIS COMPUTER");
+        for (size_t i = 0; i < S.detected.size(); ++i) {
+            const std::string& d = S.detected[i];
+            ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + inner, a.y + 32);
+            ImGui::PushID((int)i);
+            bool hit = ImGui::InvisibleButton("##det", ImVec2(inner, 32));
+            ImGui::PopID();
+            bool hov = ImGui::IsItemHovered(), sel = d == S.dirBuf;
+            if (hov || sel) dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, sel ? 16 : 10), 2);
+            if (sel) dl->AddRectFilled(a, ImVec2(a.x + 3, b.y), IM_COL32(226, 112, 42, 255));
+            ui::textAt(dl, 15, ImVec2(a.x + 14, a.y + 8), sel || hov ? ui::kTextPrimary : ui::kTextSecondary, d.c_str());
+            if (hit) snprintf(S.dirBuf, sizeof S.dirBuf, "%s", d.c_str());
+        }
     }
-    if (!S.setupError.empty()) ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", S.setupError.c_str());
+    if (!S.setupError.empty()) ui::status(IM_COL32(232, 96, 74, 255), S.setupError, inner);
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-    ImGui::BeginDisabled(!S.check.ok);
-    bool go = ImGui::Button("Continue", ImVec2(140, 0)) || (enter && S.check.ok);
-    ImGui::EndDisabled();
+    // actions, right-aligned
+    ImGui::Dummy(ImVec2(0, 4));
+    ui::divider(inner);
+    ImGui::Dummy(ImVec2(0, 2));
+    const float bw = 150, bh = 38;
+    float x = ImGui::GetCursorPosX() + inner - bw - (S.setupCanCancel ? bw + 10 : 0);
+    ImGui::SetCursorPosX(x);
+    bool cancel = false;
     if (S.setupCanCancel) {
+        cancel = ui::button("##cancel", "CANCEL", ImVec2(bw, bh), false) || ImGui::IsKeyPressed(ImGuiKey_Escape);
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(100, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) S.screen = Screen::Tree;
     }
+    bool go = ui::button("##continue", "CONTINUE", ImVec2(bw, bh), true, S.check.ok) || (enter && S.check.ok);
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(4);
+
+    if (cancel) S.screen = Screen::Tree;
     if (go) {
         S.setupError = openGame(S.dirBuf);
         if (S.setupError.empty()) S.screen = Screen::Tree;
     }
-    ImGui::End();
 }
 
 // ============================================================== sokol callbacks
@@ -264,6 +418,8 @@ void init() {
     style.Colors[ImGuiCol_PopupBg] = ImVec4(0.09f, 0.10f, 0.12f, 0.97f);
 
     S.viewer.init();
+    setMinimumWindowSize(750, 650);
+    fitWindowToScreen(0.85f, 750, 650);  // same share of the screen on any monitor / resolution
 
     std::string err = S.savedGameDir.empty() ? "no folder" : openGame(S.savedGameDir);
     if (err.empty()) {
@@ -326,6 +482,9 @@ void frame() {
 
 void event(const sapp_event* e) {
     simgui_handle_event(e);
+    // sokol_imgui keeps the last mouse position when the cursor leaves the window; tell ImGui the
+    // mouse is gone so hover states end (e.g. the premium panel rolls back down).
+    if (e->type == SAPP_EVENTTYPE_MOUSE_LEAVE) ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     if (S.screen == Screen::Viewer) S.viewer.event(e, ImGui::GetIO().WantCaptureMouse);
 }
 

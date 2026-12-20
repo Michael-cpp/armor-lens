@@ -263,6 +263,20 @@ std::string TreeView::drawTopBar(Context& ctx) {
     }
     if (gearHovered) ImGui::SetTooltip("%s", tr("Settings"));
 
+    // a newer release: a small notice left of the search field, opening the settings
+    if (!updateNotice.empty()) {
+        float fs = 15 * rem;
+        ImVec2 ts = ctx.fonts.bold->CalcTextSizeA(fs, FLT_MAX, 0, updateNotice.c_str());
+        float pw = ts.x + 24 * rem, px = fx - 12 * rem - pw;
+        ImGui::SetCursorPos(ImVec2(px, fy));
+        if (ImGui::InvisibleButton("##update", ImVec2(pw, fieldH))) settingsRequested = true;
+        bool hov = ImGui::IsItemHovered();
+        ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        dl->AddRectFilled(a, b, hov ? IM_COL32(226, 112, 42, 255) : IM_COL32(190, 90, 30, 230), 2);
+        dl->AddText(ctx.fonts.bold, fs, ImVec2(a.x + 12 * rem, a.y + (fieldH - ts.y) / 2), IM_COL32(255, 242, 228, 255), updateNotice.c_str());
+        if (hov) ImGui::SetTooltip("%s", tr("A new version is available"));
+    }
+
     std::string needle = lower(search_);
     if (!needle.empty()) {
         struct Hit { std::string id; std::string name; int tier; std::string nation; };

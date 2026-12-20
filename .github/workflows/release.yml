@@ -1,0 +1,103 @@
+name: release
+
+# Pushing a tag v<version> (the version in CMakeLists.txt) builds every platform and publishes a
+# GitHub release with the programs, SHA512SUMS and its Ed25519 signature (SHA512SUMS.sig). The app
+# installs an update only if that signature matches the key it was built with
+# (.github/release-key.pub.pem; the private key is the RELEASE_SIGNING_KEY secret).
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: ubuntu-latest
+            name: linux-x64
+          - os: macos-latest
+            name: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches the version
+        shell: bash
+        run: |
+          v=$(sed -n 's/^project(armor_lens VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match the version in CMakeLists.txt ($v)."
+            exit 1
+          fi
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          bin=$(find build \( -name armor-lens -o -name armor-lens.exe \) -type f | grep -v CMakeFiles | head -1)
+          name=armor-lens-${{ matrix.name }}
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$bin" "dist/$name.exe"
+          else
+            cp "$bin" "dist/$name"
+            chmod +x "dist/$name"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"   # keeps the executable bit for manual downloads
+          fi
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums and signature
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "The RELEASE_SIGNING_KEY secret is not set."
+            exit 1
+          fi
+          cd dist
+          sha512sum * > SHA512SUMS
+          key=$(mktemp)
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          openssl pkeyutl -sign -inkey "$key" -rawin -in SHA512SUMS -out SHA512SUMS.sig
+          rm -f "$key"
+          # the signature must match the public key the app is built with
+          openssl pkeyutl -verify -pubin -inkey ../.github/release-key.pub.pem -rawin -in SHA512SUMS -sigfile SHA512SUMS.sig
+          cat SHA512SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "armor-lens $GITHUB_REF_NAME" --generate-notes

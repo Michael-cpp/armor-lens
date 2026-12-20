@@ -71,6 +71,26 @@ Explorer; on older Windows a console that only the app uses is closed at startup
 GitHub Actions builds all three platforms on every push (`.github/workflows/build.yml`) and
 attaches the binaries to each run. Only the Windows build has been run and checked by hand so far.
 
+## Releases and updates
+
+A release is made by pushing a tag `v<version>` that matches `project(... VERSION ...)` in
+`CMakeLists.txt`. `.github/workflows/release.yml` then builds every platform and publishes a GitHub
+release with:
+
+- the program for each platform as one file (`armor-lens-windows-x64.exe`, `armor-lens-linux-x64`,
+  `armor-lens-macos-arm64`, plus `.tar.gz` copies of the last two that keep the executable bit);
+- `SHA512SUMS`, the SHA-512 of every file, and `SHA512SUMS.sig`, its Ed25519 signature.
+
+The signature is made with the private release key, kept outside the repository and given to the
+workflow as the `RELEASE_SIGNING_KEY` secret (the PEM file's text). Its public half is
+`.github/release-key.pub.pem` and is built into the app (`src/app/updater.cpp`).
+
+In the app, Settings shows the version and checks GitHub for a newer release (on request, and at
+startup unless that option is off). Updating downloads this platform's file, checks the signature
+of `SHA512SUMS` and the file's SHA-512, and only then puts it in place of the running program
+(on Windows the old file is kept as `armor-lens.exe.old` until the next start). The check sends
+GitHub a plain HTTPS request with the user agent `armor-lens/<version>` and nothing else.
+
 ## Where the data lives (EU client, December 2026)
 
 | What | Where |

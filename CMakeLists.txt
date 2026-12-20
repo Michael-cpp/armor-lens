@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(armor_lens CXX)
+project(armor_lens VERSION 0.1.0 LANGUAGES CXX)
 if(WIN32)
   enable_language(RC)  # the exe icon resource
 endif()
@@ -46,10 +46,10 @@ target_link_libraries(armor-lens-ui PUBLIC armor-lens-core)
 
 if(WIN32)
   target_compile_definitions(armor-lens-ui PUBLIC SOKOL_D3D11)
-  target_link_libraries(armor-lens-ui PUBLIC d3d11 dxgi ole32 shell32)
+  target_link_libraries(armor-lens-ui PUBLIC d3d11 dxgi ole32 shell32 winhttp)
 elseif(APPLE)
   target_compile_definitions(armor-lens-ui PUBLIC SOKOL_METAL)
-  set_source_files_properties(src/app/sokol_impl.cpp src/app/folder_picker.cpp src/app/window_limits.cpp PROPERTIES COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+  set_source_files_properties(src/app/sokol_impl.cpp src/app/folder_picker.cpp src/app/window_limits.cpp src/app/net.cpp PROPERTIES COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
   target_link_libraries(armor-lens-ui PUBLIC
     "-framework Cocoa" "-framework QuartzCore" "-framework Metal" "-framework MetalKit")
 else()
@@ -68,6 +68,9 @@ add_executable(armor-lens
   src/app/app.cpp
   src/app/context.cpp
   src/app/i18n.cpp
+  src/app/net.cpp
+  src/app/signature.cpp
+  src/app/updater.cpp
   src/app/tree_view.cpp
   src/app/viewer.cpp
   src/app/folder_picker.cpp
@@ -77,4 +80,6 @@ if(WIN32)
   target_sources(armor-lens PRIVATE src/app/armor-lens.manifest src/app/armor-lens.rc)
 endif()
 target_link_libraries(armor-lens PRIVATE armor-lens-core armor-lens-ui)
+# The release version (tag v<version>); the update check compares it with the latest release.
+target_compile_definitions(armor-lens PRIVATE ARMOR_LENS_VERSION="${PROJECT_VERSION}")
 target_compile_options(armor-lens PRIVATE ${WARN})

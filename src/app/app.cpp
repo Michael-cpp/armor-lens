@@ -31,6 +31,7 @@
 #include "folder_picker.h"
 #include "icon_data.h"
 #include "tree_view.h"
+#include "updater.h"
 #include "viewer.h"
 #include "window_limits.h"
 
@@ -48,6 +49,8 @@ struct State {
     Screen screen = Screen::Setup;
     std::string savedGameDir;      // from armor-lens.ini or the command line
     std::string startVehicle;      // from the command line
+    bool checkUpdates = true;      // look for a new release at startup (armor-lens.ini)
+    Updater updater;
     bool fontsPending = false;     // load the game fonts before the next frame
     std::vector<std::string> fontData;  // TTF bytes, alive as long as the font atlas
 
@@ -65,22 +68,7 @@ struct State {
 
 // ============================================================== settings (portable: next to the exe)
 
-fs::path exeDir() {
-#if defined(_WIN32)
-    wchar_t buf[MAX_PATH * 4];
-    DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof buf / sizeof buf[0]));
-    if (n) return fs::path(std::wstring(buf, n)).parent_path();
-#elif defined(__APPLE__)
-    char buf[4096];
-    uint32_t size = sizeof buf;
-    if (_NSGetExecutablePath(buf, &size) == 0) return fs::path(buf).parent_path();
-#else
-    std::error_code ec;
-    auto p = fs::read_symlink("/proc/self/exe", ec);
-    if (!ec) return p.parent_path();
-#endif
-    return fs::current_path();
-}
+fs::path exeDir() { return exePath().parent_path(); }
 
 fs::path settingsPath() { return exeDir() / "armor-lens.ini"; }
 
@@ -89,12 +77,14 @@ void loadSettings() {
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.rfind("game_dir=", 0) == 0) S.savedGameDir = line.substr(9);
+        if (line.rfind("check_updates=", 0) == 0) S.checkUpdates = line.substr(14) != "0";
     }
 }
 
-void saveSettings(const std::string& gameDir) {
+void saveSettings() {
     std::ofstream out(settingsPath());
-    out << "game_dir=" << gameDir << "\n";
+    out << "game_dir=" << S.savedGameDir << "\n";
+    out << "check_updates=" << (S.checkUpdates ? 1 : 0) << "\n";
 }
 
 // ============================================================== opening the game
@@ -124,7 +114,7 @@ std::string openGame(const std::string& dir) {
         S.tree.reset();
         S.fontsPending = true;
         S.savedGameDir = dir;
-        saveSettings(dir);
+        saveSettings();
         return "";
     } catch (const std::exception& e) {
         return e.what();
@@ -277,6 +267,26 @@ void divider(float width) {
     ImGui::Dummy(ImVec2(width, 1));
 }
 
+// A checkbox drawn like the field: dark box, light tick.
+bool checkbox(const char* id, const char* label, bool* v) {
+    const float box = 18, fs = 15;
+    ImVec2 ts = textSize(fs, label);
+    ImVec2 a = ImGui::GetCursorScreenPos();
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(box + 10 + ts.x, box + 4));
+    bool hov = ImGui::IsItemHovered();
+    if (clicked) *v = !*v;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 b0(a.x, a.y + 2), b1(a.x + box, a.y + 2 + box);
+    dl->AddRectFilled(b0, b1, IM_COL32(0, 0, 0, 110), 2);
+    dl->AddRect(b0, b1, IM_COL32(255, 255, 255, hov ? 110 : 60), 2);
+    if (*v) {
+        ImVec2 pts[3] = {ImVec2(b0.x + 4, b0.y + 9), ImVec2(b0.x + 8, b0.y + 13), ImVec2(b0.x + 14, b0.y + 5)};
+        dl->AddPolyline(pts, 3, IM_COL32(236, 232, 224, 255), ImDrawFlags_None, 2.0f);
+    }
+    textAt(dl, fs, ImVec2(b1.x + 10, a.y + (box + 4 - ts.y) / 2), hov || *v ? kTextPrimary : kTextSecondary, label);
+    return clicked;
+}
+
 // A status line with a colored dot.
 void status(ImU32 color, const std::string& t, float width) {
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -293,6 +303,62 @@ void status(ImU32 color, const std::string& t, float width) {
 }
 
 }  // namespace ui
+
+// Version, update check and installing an update.
+void updatesSection(float inner) {
+    ImGui::Dummy(ImVec2(0, 4));
+    ui::divider(inner);
+    ImGui::Dummy(ImVec2(0, 2));
+    ui::label(tr("UPDATES"));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float bh = 32, checkW = 230;
+    using St = Updater::State;
+    St st = S.updater.state();
+
+    // "Version 0.1.0" and the check button on one row
+    char buf[256];
+    snprintf(buf, sizeof buf, tr("Version %s"), appVersion());
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ui::textAt(dl, 15, ImVec2(p.x, p.y + (bh - 15) / 2 - 1), ui::kTextPrimary, buf);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + inner - checkW, p.y));
+    bool busy = st == St::Checking || st == St::Installing || st == St::Installed;
+    if (ui::button("##checkupd", tr("CHECK FOR UPDATES"), ImVec2(checkW, bh), false, !busy)) S.updater.check();
+
+    const ImU32 green = IM_COL32(126, 200, 110, 255), orange = IM_COL32(235, 160, 80, 255), red = IM_COL32(232, 96, 74, 255);
+    const float abw = 170;
+    switch (st) {
+    case St::Idle:
+        break;
+    case St::Checking:
+        ui::status(ui::kTextMuted, tr("Checking for updates..."), inner);
+        break;
+    case St::UpToDate:
+        ui::status(green, tr("You have the latest version."), inner);
+        break;
+    case St::Available: {
+        snprintf(buf, sizeof buf, tr("Version %s is available."), S.updater.latestVersion().c_str());
+        ui::status(orange, buf, inner);
+        if (ui::button("##install", tr("UPDATE"), ImVec2(abw, bh), true)) S.updater.install();
+        ImGui::SameLine();
+        if (ui::button("##notes", tr("WHAT'S NEW"), ImVec2(abw, bh), false)) openUrl(S.updater.releasePage());
+        break;
+    }
+    case St::Installing:
+        ui::status(ui::kTextMuted, tr("Downloading and checking the update..."), inner);
+        break;
+    case St::Installed:
+        ui::status(green, tr("The update is installed. Restart the program to use it."), inner);
+        if (ui::button("##restart", tr("RESTART"), ImVec2(abw, bh), true) && S.updater.restart()) sapp_request_quit();
+        break;
+    case St::Failed:
+        ui::status(red, S.updater.error(), inner);
+        if (ui::button("##releases", tr("OPEN RELEASES"), ImVec2(abw, bh), false)) openUrl(Updater::releasesPage());
+        break;
+    }
+
+    // check at startup
+    if (ui::checkbox("##autoupd", tr("Check for updates at startup"), &S.checkUpdates)) saveSettings();
+}
 
 void setupScreen() {
     ImGuiIO& io = ImGui::GetIO();
@@ -375,6 +441,8 @@ void setupScreen() {
     }
     if (!S.setupError.empty()) ui::status(IM_COL32(232, 96, 74, 255), S.setupError, inner);
 
+    updatesSection(inner);
+
     // actions, right-aligned
     ImGui::Dummy(ImVec2(0, 4));
     ui::divider(inner);
@@ -432,6 +500,9 @@ void init() {
     setMinimumWindowSize(750, 650);
     fitWindowToScreen(0.85f, 750, 650);  // same share of the screen on any monitor / resolution
 
+    Updater::cleanUp();  // what an earlier update left behind
+    if (S.checkUpdates) S.updater.check();
+
     std::string err = S.savedGameDir.empty() ? "no folder" : openGame(S.savedGameDir);
     if (err.empty()) {
         S.screen = Screen::Tree;
@@ -454,6 +525,13 @@ void frame() {
         setupScreen();
         break;
     case Screen::Tree: {
+        if (S.updater.state() == Updater::State::Available) {
+            char notice[64];
+            snprintf(notice, sizeof notice, tr("Update %s"), S.updater.latestVersion().c_str());
+            S.tree.updateNotice = notice;
+        } else {
+            S.tree.updateNotice.clear();
+        }
         std::string id = S.tree.draw(S.ctx);
         if (!id.empty()) openVehicle(id);
         if (S.tree.settingsRequested) {

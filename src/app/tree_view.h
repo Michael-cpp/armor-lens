@@ -13,7 +13,8 @@ class TreeView {
 public:
     // Draws the screen. Returns the id of a vehicle the user clicked, or "".
     std::string draw(Context& ctx);
-    bool settingsRequested = false;  // the gear button was clicked
+    bool settingsRequested = false;  // the gear button (or the update notice) was clicked
+    std::string updateNotice;        // e.g. "Update 0.2.0" next to the search field; "" hides it
     void reset();                    // forget per-game state (after the game folder changes)
     void selectNation(const std::string& nation);
     void focusVehicle(Context& ctx, const std::string& id);  // switch nation, scroll to it, highlight

@@ -2,7 +2,8 @@
 //
 // Uniform block (vertex stage, slot 0): float4 vs_params[6]
 //   [0..3] model-view-projection matrix columns
-//   [4]    x: hovered group id (-1 = none), y: highlight strength, z: hovered legend key (-1 = none)
+//   [4]    x: hovered group id (-1 = none), y: highlight strength, z: hovered legend key (-1 = none),
+//          w: 1 = grey out every other legend key instead of highlighting the hovered one
 //   [5]    xyz: light direction (world space)
 //
 // The mesh is drawn unindexed with a per-triangle (flat) normal, so lighting is computed in the
@@ -30,8 +31,11 @@ void main() {
     gl_Position = vs_params[0] * pos.x + vs_params[1] * pos.y + vs_params[2] * pos.z + vs_params[3];
     vec3 n = normalize(nrm);
     float shade = 0.35 + 0.65 * abs(dot(n, vs_params[5].xyz));
-    float hi = (abs(gid.x - vs_params[4].x) < 0.5 || abs(gid.y - vs_params[4].z) < 0.5) ? vs_params[4].y : 0.0;
-    v_col = mix(col * shade, vec3(1.0), hi);
+    bool key = abs(gid.y - vs_params[4].z) < 0.5;
+    bool focus = vs_params[4].w > 0.5 && vs_params[4].z >= 0.0;  // focus mode: grey out the other keys
+    float hi = (abs(gid.x - vs_params[4].x) < 0.5 || (!focus && key)) ? vs_params[4].y : 0.0;
+    vec3 c = (focus && !key) ? vec3(0.20 + 0.16 * shade) : col * shade;
+    v_col = mix(c, vec3(1.0), hi);
 }
 )";
 static const char* kMeshFsGlsl = R"(#version 410
@@ -61,8 +65,11 @@ vs_out main(vs_in i) {
     o.pos = vs_params[0] * i.pos.x + vs_params[1] * i.pos.y + vs_params[2] * i.pos.z + vs_params[3];
     float3 n = normalize(i.nrm);
     float shade = 0.35 + 0.65 * abs(dot(n, vs_params[5].xyz));
-    float hi = (abs(i.gid.x - vs_params[4].x) < 0.5 || abs(i.gid.y - vs_params[4].z) < 0.5) ? vs_params[4].y : 0.0;
-    o.col = lerp(i.col * shade, float3(1.0, 1.0, 1.0), hi);
+    bool key = abs(i.gid.y - vs_params[4].z) < 0.5;
+    bool focus = vs_params[4].w > 0.5 && vs_params[4].z >= 0.0;  // focus mode: grey out the other keys
+    float hi = (abs(i.gid.x - vs_params[4].x) < 0.5 || (!focus && key)) ? vs_params[4].y : 0.0;
+    float3 c = (focus && !key) ? (0.20 + 0.16 * shade).xxx : i.col * shade;
+    o.col = lerp(c, float3(1.0, 1.0, 1.0), hi);
     return o;
 }
 )";
@@ -91,8 +98,11 @@ vertex vs_out vs_main(vs_in i [[stage_in]], constant params_t& p [[buffer(0)]]) 
     o.pos = p.vs_params[0] * i.pos.x + p.vs_params[1] * i.pos.y + p.vs_params[2] * i.pos.z + p.vs_params[3];
     float3 n = normalize(i.nrm);
     float shade = 0.35 + 0.65 * abs(dot(n, p.vs_params[5].xyz));
-    float hi = (abs(i.gid.x - p.vs_params[4].x) < 0.5 || abs(i.gid.y - p.vs_params[4].z) < 0.5) ? p.vs_params[4].y : 0.0;
-    o.col = mix(i.col * shade, float3(1.0), hi);
+    bool key = abs(i.gid.y - p.vs_params[4].z) < 0.5;
+    bool focus = p.vs_params[4].w > 0.5 && p.vs_params[4].z >= 0.0;  // focus mode: grey out the other keys
+    float hi = (abs(i.gid.x - p.vs_params[4].x) < 0.5 || (!focus && key)) ? p.vs_params[4].y : 0.0;
+    float3 c = (focus && !key) ? float3(0.20 + 0.16 * shade) : i.col * shade;
+    o.col = mix(c, float3(1.0), hi);
     return o;
 }
 fragment float4 fs_main(vs_out i [[stage_in]]) { return float4(i.col, 1.0); }

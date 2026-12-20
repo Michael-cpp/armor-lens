@@ -1201,6 +1201,7 @@ void Viewer::render() {
     p.params[0] = (float)hover_;
     p.params[1] = 0.45f;
     p.params[2] = (float)legendHover_;
+    p.params[3] = mode_ == Mode::Penetration ? 1.0f : 0.0f;  // penetration legend: grey out the other results
     V3 light = normalize(add(add(scale(cam.f, -1.0f), scale(cam.u, 0.6f)), scale(cam.s, 0.3f)));
     p.light[0] = light.x;
     p.light[1] = light.y;

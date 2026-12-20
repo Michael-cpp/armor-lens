@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <cstdlib>
 #include <fstream>
@@ -400,9 +401,17 @@ bool Updater::restart() {
 }
 
 void Updater::cleanUp() {
-    std::error_code ec;
-    fs::remove(oldPath(), ec);
-    fs::remove(newPath(), ec);
+    // Right after an update the old program may still be closing (and on Windows its file can't be
+    // removed until it has): keep trying for a while in the background.
+    std::thread([] {
+        for (int attempt = 0; attempt < 40; ++attempt) {
+            std::error_code ec;
+            fs::remove(newPath(), ec);
+            if (!fs::exists(oldPath(), ec)) return;
+            if (fs::remove(oldPath(), ec)) return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+    }).detach();
 }
 
 Updater::State Updater::state() const {

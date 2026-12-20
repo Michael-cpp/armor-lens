@@ -1,7 +1,6 @@
 #include "viewer.h"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cfloat>
 #include <cmath>
@@ -14,7 +13,6 @@
 #include "imgui.h"
 #include "shaders.h"
 #include "sokol_glue.h"
-#include "stb_image.h"
 
 namespace app {
 
@@ -82,6 +80,69 @@ enum PenKey { kPenYes, kPenMaybe, kPenNo, kPenRicochet, kPenNoDamage, kPenNone }
 const float kRicochetColor[3] = {0.49f, 0.44f, 0.82f};
 const float kNoDamageColor[3] = {0.47f, 0.51f, 0.55f};
 
+// A shell, standing, `h` px tall with its top at `top`; the nose's shape tells the type apart:
+// AP a pointed ogive, APCR a thin dart in a wide sabot, HEAT a flat cone with a probe, HE a round
+// nose with a band.
+void drawShell(ImDrawList* dl, ImVec2 top, float h, wot::ShellKind kind, ImU32 color) {
+    const float w = h * 0.30f, cx = top.x, y0 = top.y, yEnd = y0 + h;
+    const float pi = 3.14159265f;
+    ImU32 dark = (color & 0x00FFFFFF) | ((ImU32)(((color >> IM_COL32_A_SHIFT) & 0xFF) * 0.55f) << IM_COL32_A_SHIFT);
+    auto nose = [&](float yBody, float yTip, float tipHalf, int shape) {  // shape: 0 ogive, 1 round, 2 cone
+        std::vector<ImVec2> pts;
+        const int n = 12;
+        for (int i = 0; i <= n; ++i) {  // left side, body -> tip
+            float t = (float)i / n, half;
+            if (shape == 0) half = w / 2 * std::cos(t * pi / 2);
+            else if (shape == 1) half = w / 2 * std::sqrt(std::max(0.0f, 1 - t * t));
+            else half = w / 2 + (tipHalf - w / 2) * t;
+            pts.push_back(ImVec2(cx - half, yBody + (yTip - yBody) * t));
+        }
+        for (int i = n; i >= 0; --i) pts.push_back(ImVec2(2 * cx - pts[i].x, pts[i].y));
+        dl->AddConvexPolyFilled(pts.data(), (int)pts.size(), color);
+    };
+    const float rimTop = yEnd - h * 0.07f;
+    switch (kind) {
+    case wot::ShellKind::AP: {
+        float yb = y0 + h * 0.40f;
+        nose(yb, y0, 0, 0);
+        dl->AddRectFilled(ImVec2(cx - w / 2, yb - 0.5f), ImVec2(cx + w / 2, rimTop), color);
+        dl->AddRectFilled(ImVec2(cx - w * 0.56f, rimTop), ImVec2(cx + w * 0.56f, yEnd), color);
+        break;
+    }
+    case wot::ShellKind::APCR: {
+        // the penetrator: a thin dart over the whole length
+        float dw = w * 0.42f, yb = y0 + h * 0.22f;
+        ImVec2 tip[3] = {ImVec2(cx, y0), ImVec2(cx + dw / 2, yb), ImVec2(cx - dw / 2, yb)};
+        dl->AddTriangleFilled(tip[0], tip[1], tip[2], color);
+        dl->AddRectFilled(ImVec2(cx - dw / 2, yb - 0.5f), ImVec2(cx + dw / 2, rimTop), color);
+        // the sabot: a wide cup around its lower half, set off by a gap
+        float sTop = y0 + h * 0.52f;
+        dl->AddRectFilled(ImVec2(cx - w / 2, sTop), ImVec2(cx + w / 2, rimTop), color);
+        dl->AddLine(ImVec2(cx - dw / 2, sTop + 1), ImVec2(cx - dw / 2, rimTop - 1), dark, std::max(1.0f, h / 40));
+        dl->AddLine(ImVec2(cx + dw / 2, sTop + 1), ImVec2(cx + dw / 2, rimTop - 1), dark, std::max(1.0f, h / 40));
+        dl->AddRectFilled(ImVec2(cx - w * 0.56f, rimTop), ImVec2(cx + w * 0.56f, yEnd), color);
+        break;
+    }
+    case wot::ShellKind::HEAT: {
+        float yb = y0 + h * 0.46f, coneTop = y0 + h * 0.16f;
+        nose(yb, coneTop, w * 0.14f, 2);
+        dl->AddRectFilled(ImVec2(cx - w * 0.05f, y0), ImVec2(cx + w * 0.05f, coneTop + 1), color);  // the probe
+        dl->AddRectFilled(ImVec2(cx - w / 2, yb - 0.5f), ImVec2(cx + w / 2, rimTop), color);
+        dl->AddRectFilled(ImVec2(cx - w * 0.56f, rimTop), ImVec2(cx + w * 0.56f, yEnd), color);
+        break;
+    }
+    case wot::ShellKind::HE: {
+        float yb = y0 + h * 0.30f;
+        nose(yb, y0 + h * 0.04f, 0, 1);
+        dl->AddRectFilled(ImVec2(cx - w / 2, yb - 0.5f), ImVec2(cx + w / 2, rimTop), color);
+        float band = y0 + h * 0.58f;
+        dl->AddRectFilled(ImVec2(cx - w / 2, band), ImVec2(cx + w / 2, band + h * 0.05f), dark);
+        dl->AddRectFilled(ImVec2(cx - w * 0.56f, rimTop), ImVec2(cx + w * 0.56f, yEnd), color);
+        break;
+    }
+    }
+}
+
 // ------------------------------------------------------------------ panel widgets
 // The right panel follows the game's armor inspector (vehicle hub): no box, a dark tint from the
 // right edge, the UI kit's text palette, faint separators, UI-kit checkboxes and dropdowns.
@@ -95,7 +156,6 @@ struct PanelUi {
     Context& ctx;
     float rem;  // window height / 1080, like the game's rem
 
-    const Texture& tex(const char* path) { return ctx.textures.get(*ctx.game->pkgs, path); }
     float width() const { return ImGui::GetContentRegionAvail().x; }
 
     void space(float h) { ImGui::Dummy(ImVec2(1, h * rem)); }
@@ -133,7 +193,7 @@ struct PanelUi {
         space(10);
     }
 
-    // UI-kit checkbox: background + border textures, check icon, hover overlay; the label is
+    // checkbox like the settings screen's: a dark box, a light frame and tick; the label is
     // secondary, primary when checked or hovered
     bool checkbox(const char* label, bool* v) {
         float box = 18 * rem, fs = 17 * rem, h = std::max(box, fs * 1.3f);
@@ -146,30 +206,12 @@ struct PanelUi {
         if (clicked) *v = !*v;
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 b0(p.x, p.y + (h - box) / 2), b1(b0.x + box, b0.y + box);
-        const Texture& bg = tex("gui/maps/icons/ui_kit/checkbox/background.png");
-        const Texture& border = tex("gui/maps/icons/ui_kit/checkbox/primary_checkbox_border.png");
-        const Texture& lestaBox = tex("gui/maps/icons/components/checkbox/checkbox_m.png");  // Lesta: box and border in one
-        ImU32 frame = IM_COL32(255, 255, 255, hov || *v ? 255 : 230);
-        ImVec2 m((b0.x + b1.x) / 2, (b0.y + b1.y) / 2);
-        if (bg.valid()) dl->AddImage(bg.id(), b0, b1);
-        else dl->AddRectFilled(b0, b1, IM_COL32(30, 31, 33, 255), rem);
-        if (border.valid()) dl->AddImage(border.id(), b0, b1, ImVec2(0, 0), ImVec2(1, 1), frame);
-        // Lesta's 40 px image: an 18 px frame (pixels 11..28) in an orange glow; only the frame is used
-        else if (lestaBox.valid()) dl->AddImage(lestaBox.id(), b0, b1, ImVec2(11 / 40.0f, 11 / 40.0f), ImVec2(29 / 40.0f, 29 / 40.0f), frame);
-        else dl->AddRect(b0, b1, IM_COL32(237, 230, 217, 110), rem);
-        if (hov) dl->AddRectFilled(b0, b1, ImGui::IsItemActive() ? IM_COL32(0, 0, 0, 61) : IM_COL32(237, 230, 217, 61), rem);
+        dl->AddRectFilled(b0, b1, IM_COL32(0, 0, 0, hov ? 130 : 110), 2 * rem);
+        dl->AddRect(b0, b1, IM_COL32(237, 230, 217, hov ? 140 : 80), 2 * rem, 0, rem);
         if (*v) {
-            const Texture& check = tex("gui/maps/icons/ui_kit/checkbox/icon_check.png");
-            const Texture& lestaCheck = tex("gui/maps/icons/components/checkbox/icon_checked_m.png");  // 19 x 20 in a 40 px box
-            if (check.valid()) {
-                float c = 20 * rem;
-                dl->AddImage(check.id(), ImVec2(m.x - c / 2, m.y - c / 2), ImVec2(m.x + c / 2, m.y + c / 2));
-            } else if (lestaCheck.valid()) {
-                float ch = box * 0.8f, cw = ch * 19 / 20;  // 19 x 20, fitted inside the box
-                dl->AddImage(lestaCheck.id(), ImVec2(m.x - cw / 2, m.y - ch / 2), ImVec2(m.x + cw / 2, m.y + ch / 2));
-            } else {
-                dl->AddRectFilled(ImVec2(m.x - 4 * rem, m.y - 4 * rem), ImVec2(m.x + 4 * rem, m.y + 4 * rem), kPrimary);
-            }
+            ImVec2 pts[3] = {ImVec2(b0.x + box * 0.22f, b0.y + box * 0.52f), ImVec2(b0.x + box * 0.43f, b0.y + box * 0.72f),
+                             ImVec2(b0.x + box * 0.78f, b0.y + box * 0.28f)};
+            dl->AddPolyline(pts, 3, kPrimary, ImDrawFlags_None, 2 * rem);
         }
         dl->AddText(ctx.fonts.ui, fs, ImVec2(b1.x + 8 * rem, p.y + (h - ts.y) / 2), hov || *v ? kPrimary : kSecondary, label);
         space(4);
@@ -199,16 +241,11 @@ struct PanelUi {
         ImVec2 ls = ctx.fonts.ui->CalcTextSizeA(fs, FLT_MAX, 0, cur.c_str());
         dl->AddText(ctx.fonts.ui, fs, ImVec2(t0.x + 10 * rem, t0.y + (h - ls.y) / 2), hov || open ? kPrimary : kSecondary, cur.c_str());
         dl->PopClipRect();
-        const Texture& arrow = tex("gui/maps/icons/lobby/armor_inspector/arrow.png");
-        ImVec2 a0(ax, (t0.y + t1.y) / 2 - 3 * rem), a1(ax + 9 * rem, (t0.y + t1.y) / 2 + 3 * rem);  // 9x6, the texture's size
-        if (arrow.valid()) {
-            if (open) dl->AddImage(arrow.id(), a0, a1, ImVec2(0, 1), ImVec2(1, 0));  // flipped, like the opened state
-            else dl->AddImage(arrow.id(), a0, a1);
-        } else {  // drawn, for clients without the inspector's arrow
-            ImU32 c = hov || open ? kPrimary : kSecondary;
-            if (open) dl->AddTriangleFilled(ImVec2(a0.x, a1.y), ImVec2(a1.x, a1.y), ImVec2((a0.x + a1.x) / 2, a0.y), c);
-            else dl->AddTriangleFilled(a0, ImVec2(a1.x, a0.y), ImVec2((a0.x + a1.x) / 2, a1.y), c);
-        }
+        // a chevron: down when closed, up when the list is open
+        float cy = (t0.y + t1.y) / 2, aw = 9 * rem, ah = 4.5f * rem;
+        float ya = open ? cy + ah / 2 : cy - ah / 2, yb = open ? cy - ah / 2 : cy + ah / 2;
+        ImVec2 chev[3] = {ImVec2(ax, ya), ImVec2(ax + aw / 2, yb), ImVec2(ax + aw, ya)};
+        dl->AddPolyline(chev, 3, hov || open ? kPrimary : kSecondary, ImDrawFlags_None, 1.5f * rem);
         if (clicked) ImGui::OpenPopup("##list");
 
         bool changed = false;
@@ -298,8 +335,7 @@ struct PanelUi {
         dl->AddRect(t0, t1, IM_COL32(237, 230, 217, hov ? 90 : 45), 2 * rem);
         float x = t0.x + 10 * rem, cy = (t0.y + t1.y) / 2;
         if (info) {
-            const Texture& cls = classIcon(ctx, info->cls, false);
-            if (cls.valid()) dl->AddImage(cls.id(), ImVec2(x, cy - 10 * rem), ImVec2(x + 20 * rem, cy + 10 * rem));
+            drawClassMark(dl, ImVec2(x + 9 * rem, cy), 16 * rem, info->cls, kSecondary);
             x += 26 * rem;
             const char* tier = romanTier(info->tier);
             ImVec2 ts = ctx.fonts.bold->CalcTextSizeA(fs, FLT_MAX, 0, tier);
@@ -338,8 +374,8 @@ struct PanelUi {
             dl->AddRectFilled(c0, c1, IM_COL32(237, 230, 217, on ? 30 : hov ? 16 : 8), 2 * rem);
             dl->AddRect(c0, c1, on ? IM_COL32(237, 230, 217, 200) : IM_COL32(237, 230, 217, hov ? 90 : 40), 2 * rem, 0, on ? 1.5f * rem : 1);
             float icon = 40 * rem, cx = (c0.x + c1.x) / 2, y = c0.y + 6 * rem;
-            const Texture& t = tex(("gui/maps/icons/shell/medium/" + s.icon).c_str());
-            if (t.valid()) dl->AddImage(t.id(), ImVec2(cx - icon / 2, y), ImVec2(cx + icon / 2, y + icon));
+            ImU32 shellCol = s.premium ? IM_COL32(232, 190, 110, on || hov ? 255 : 210) : IM_COL32(214, 210, 202, on || hov ? 255 : 190);
+            drawShell(dl, ImVec2(cx, y + 2 * rem), icon - 4 * rem, s.kind, shellCol);
             y += icon + 2 * rem;
             auto centered = [&](ImFont* f, float fs, ImU32 col, const char* txt) {
                 ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, txt);
@@ -467,16 +503,6 @@ std::string Viewer::open(Context& ctx, const std::string& id) {
         gun_ = (int)vehicle_.turrets[turret_].guns.size() - 1;
         configure(true);
         if (attackerId_.empty()) setAttacker(ctx, id_);  // the vehicle shoots at itself until another is picked
-        if (chanceRamp_.empty()) {  // the game's red -> yellow -> green penetration-chance gradient
-            std::vector<uint8_t> png;
-            if (g.pkgs->find("gui/maps/icons/armor_inspector/penetration_chance.png", png)) {
-                int w, h, n;
-                if (stbi_uc* px = stbi_load_from_memory(png.data(), (int)png.size(), &w, &h, &n, 4)) {
-                    chanceRamp_.assign(px, px + w * 4);
-                    stbi_image_free(px);
-                }
-            }
-        }
         return "";
     } catch (const std::exception& e) {
         return e.what();
@@ -690,18 +716,14 @@ void Viewer::loadAttackerShells(Context& ctx) {
     penDirty_ = true;
 }
 
+// The penetration-chance scale: deep red (no chance) through amber and yellow to green (certain).
 void Viewer::chanceColor(float chance, float out[3]) const {
-    if (chanceRamp_.size() >= 8) {
-        int n = (int)chanceRamp_.size() / 4;
-        int i = std::clamp((int)std::lround(chance * (n - 1)), 0, n - 1);
-        for (int k = 0; k < 3; ++k) out[k] = chanceRamp_[i * 4 + k] / 255.0f;
-        return;
-    }
-    const float red[3] = {0.55f, 0.09f, 0.0f}, yellow[3] = {0.90f, 0.90f, 0.18f}, green[3] = {0.16f, 0.51f, 0.04f};
-    const float* a = chance < 0.5f ? red : yellow;
-    const float* b = chance < 0.5f ? yellow : green;
-    float k = chance < 0.5f ? chance * 2 : chance * 2 - 1;
-    for (int j = 0; j < 3; ++j) out[j] = a[j] + (b[j] - a[j]) * k;
+    static const float stops[5][3] = {{0.58f, 0.12f, 0.09f}, {0.84f, 0.38f, 0.12f}, {0.92f, 0.78f, 0.22f},
+                                      {0.52f, 0.70f, 0.20f}, {0.17f, 0.53f, 0.17f}};
+    float x = std::clamp(chance, 0.0f, 1.0f) * 4;
+    int i = std::min(3, (int)x);
+    float k = x - i;
+    for (int j = 0; j < 3; ++j) out[j] = stops[i][j] + (stops[i + 1][j] - stops[i][j]) * k;
 }
 
 namespace {
@@ -835,16 +857,13 @@ bool Viewer::ui(Context& ctx) {
     ImGui::End();
     ImGui::PopStyleVar(2);
     const float cy = kTopBar / 2;
-    const char* icon = act ? "gui/maps/icons/header_footer/backNavigation_medium_active.png"
-                     : hov ? "gui/maps/icons/header_footer/backNavigation_medium_hover.png"
-                           : "gui/maps/icons/header_footer/backNavigation_medium_default.png";
-    const Texture& chevron = ctx.textures.get(*g.pkgs, icon);
-    const Texture& lestaBack = ctx.textures.get(*g.pkgs, hov || act ? "gui/maps/icons/components/text_button/back_hover.png"
-                                                                    : "gui/maps/icons/components/text_button/back.png");
-    if (chevron.valid()) dl->AddImage(chevron.id(), ImVec2(bx - 22, cy - 40), ImVec2(bx + 58, cy + 40));
-    else if (lestaBack.valid()) dl->AddImage(lestaBack.id(), ImVec2(bx + 2, cy - 14), ImVec2(bx + 30, cy + 14));  // Lesta, 32 px
-    else dl->AddPolyline(std::array<ImVec2, 3>{ImVec2(bx + 21, cy - 9), ImVec2(bx + 12, cy), ImVec2(bx + 21, cy + 9)}.data(), 3,
-                         hov ? IM_COL32(230, 232, 236, 255) : IM_COL32(150, 154, 160, 255), 0, 2.5f);
+    // a chevron in a ring, brighter on hover, darker while pressed
+    const ImU32 backCol = act ? IM_COL32(200, 202, 206, 255) : hov ? IM_COL32(236, 232, 224, 255) : IM_COL32(150, 154, 160, 255);
+    const ImVec2 bc(bx + 16, cy);
+    if (hov) dl->AddCircleFilled(bc, 15, IM_COL32(237, 230, 217, act ? 30 : 18));
+    dl->AddCircle(bc, 15, IM_COL32(237, 230, 217, hov ? 110 : 55), 0, 1.5f);
+    ImVec2 chev[3] = {ImVec2(bc.x + 3, bc.y - 6), ImVec2(bc.x - 3, bc.y), ImVec2(bc.x + 3, bc.y + 6)};
+    dl->AddPolyline(chev, 3, backCol, ImDrawFlags_None, 2.0f);
     dl->AddText(ctx.fonts.bold, crumbSize, ImVec2(bx + 34, cy - cs.y / 2), hov ? IM_COL32(230, 232, 236, 255) : IM_COL32(150, 154, 160, 255), crumb);
     float x = bx + bw + 12;
     dl->AddLine(ImVec2(x, cy - 16), ImVec2(x, cy + 16), IM_COL32(255, 255, 255, 50));
@@ -863,8 +882,7 @@ bool Viewer::ui(Context& ctx) {
         ImVec2 ts = ctx.fonts.title->CalcTextSizeA(fs, FLT_MAX, 0, tier);
         dl->AddText(ctx.fonts.title, fs, ImVec2(x, cy - ts.y / 2), premium ? IM_COL32(232, 190, 110, 255) : IM_COL32(214, 214, 216, 255), tier);
         x += ts.x + 16;
-        const Texture& cls = classIcon(ctx, info->cls, premium);
-        if (cls.valid()) dl->AddImage(cls.id(), ImVec2(x, cy - 15), ImVec2(x + 30, cy + 15));
+        drawClassMark(dl, ImVec2(x + 15, cy), 26, info->cls, premium ? IM_COL32(232, 190, 110, 255) : IM_COL32(214, 214, 216, 255));
         x += 30 + 16;
         std::string name = g.displayName(id_, false);
         ImVec2 ns = ctx.fonts.title->CalcTextSizeA(fs, FLT_MAX, 0, name.c_str());
@@ -1130,8 +1148,7 @@ void Viewer::attackerPicker(Context& ctx, float rem, float right, float top) {
             ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             if (hov || sel) dl->AddRectFilled(a, b, IM_COL32(237, 230, 217, hov ? 26 : 14), 2 * rem);
             float x = a.x + 8 * rem, cy = (a.y + b.y) / 2;
-            const Texture& cls = classIcon(ctx, v.cls, false);
-            if (cls.valid()) dl->AddImage(cls.id(), ImVec2(x, cy - 9 * rem), ImVec2(x + 18 * rem, cy + 9 * rem));
+            drawClassMark(dl, ImVec2(x + 9 * rem, cy), 15 * rem, v.cls, hov || sel ? kPrimary : kSecondary);
             x += 24 * rem;
             const char* tier = romanTier(v.tier);
             ImVec2 ts = ctx.fonts.bold->CalcTextSizeA(fs, FLT_MAX, 0, tier);

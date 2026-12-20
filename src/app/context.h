@@ -48,9 +48,11 @@ std::string vehicleIconPath(const wot::VehicleInfo& v);   // x120x96 render
 std::string vehicleIconFallback(const wot::VehicleInfo& v);
 // Images that sit at different paths in Wargaming and Lesta clients: the first one found.
 const Texture& nationFlag(Context& ctx, const std::string& nation, TexEffect effect = TexEffect::None);  // 3:2
-const Texture& classIcon(Context& ctx, const std::string& cls, bool elite);  // cls: LT, MT, HT, TD, SPG
 std::vector<std::string> nationFlagPaths(const std::string& nation);
-std::vector<std::string> classIconPaths(const std::string& cls, bool elite);
+
+// The app's own vehicle class mark, `size` px tall, centered on `c`: a rhombus with 1, 2 or 3 bars
+// for light, medium and heavy tanks, an inverted triangle for tank destroyers, a square for SPGs.
+void drawClassMark(ImDrawList* dl, ImVec2 c, float size, const std::string& cls, ImU32 color);
 
 // Game images the app draws, each with its paths in Wargaming and Lesta clients, for
 // --check-all. `fallback`: the app has a replacement (its own drawing, a gradient, another font).

@@ -29,6 +29,7 @@
 
 #include "context.h"
 #include "folder_picker.h"
+#include "fonts.h"
 #include "icon_data.h"
 #include "tree_view.h"
 #include "updater.h"
@@ -51,8 +52,6 @@ struct State {
     std::string startVehicle;      // from the command line
     bool checkUpdates = true;      // look for a new release at startup (armor-lens.ini)
     Updater updater;
-    bool fontsPending = false;     // load the game fonts before the next frame
-    std::vector<std::string> fontData;  // TTF bytes, alive as long as the font atlas
 
     // setup screen
     char dirBuf[1024] = {};
@@ -112,7 +111,6 @@ std::string openGame(const std::string& dir) {
         S.ctx.textures.clear();
         S.ctx.game = std::move(g);
         S.tree.reset();
-        S.fontsPending = true;
         S.savedGameDir = dir;
         saveSettings();
         return "";
@@ -121,25 +119,17 @@ std::string openGame(const std::string& dir) {
     }
 }
 
-// Game fonts from the packages (Warhelios, PF DIN Max). Runs between frames.
-void loadGameFonts() {
-    S.fontsPending = false;
-    if (!S.ctx.game) return;
+// The app's own fonts (built in, see fonts.h): text, bold and the condensed title face.
+void loadFonts() {
     ImGuiIO& io = ImGui::GetIO();
-    auto add = [&](const char* path, ImFont* fallback) -> ImFont* {
-        std::vector<uint8_t> data;
-        if (!S.ctx.game->pkgs->find(path, data)) return fallback;
-        S.fontData.emplace_back(data.begin(), data.end());
-        std::string& keep = S.fontData.back();
+    auto add = [&](const unsigned char* data, unsigned long size) {
         ImFontConfig cfg;
-        cfg.FontDataOwnedByAtlas = false;
-        ImFont* f = io.Fonts->AddFontFromMemoryTTF(keep.data(), (int)keep.size(), 15.0f, &cfg);
-        return f ? f : fallback;
+        cfg.FontDataOwnedByAtlas = false;  // static data, never freed
+        return io.Fonts->AddFontFromMemoryTTF((void*)data, (int)size, 15.0f, &cfg);
     };
-    ImFont* base = io.Fonts->Fonts.empty() ? nullptr : io.Fonts->Fonts[0];
-    S.ctx.fonts.ui = add("gui/gameface/fonts/Warhelios-Regular.ttf", base);
-    S.ctx.fonts.bold = add("gui/gameface/fonts/Warhelios-Bold.ttf", S.ctx.fonts.ui);
-    S.ctx.fonts.title = add("gui/gameface/fonts/pfdinmax/PFDINMax-CompressedBold.ttf", S.ctx.fonts.bold);
+    S.ctx.fonts.ui = add(font_regular, font_regular_size);
+    S.ctx.fonts.bold = add(font_bold, font_bold_size);
+    S.ctx.fonts.title = add(font_title, font_title_size);
     io.FontDefault = S.ctx.fonts.ui;
 }
 
@@ -170,27 +160,17 @@ const ImU32 kTextPrimary = IM_COL32(236, 232, 224, 255);
 const ImU32 kTextSecondary = IM_COL32(178, 175, 171, 255);
 const ImU32 kTextMuted = IM_COL32(140, 138, 134, 255);
 
-// The built-in vector font; it has no Cyrillic, so Russian labels use the game's Warhelios.
-ImFont* baseFont() {
-    if (currentLanguage() != Language::English && S.ctx.fonts.ui) return S.ctx.fonts.ui;
-    return ImGui::GetIO().Fonts->Fonts[0];
-}
+ImFont* baseFont() { return S.ctx.fonts.ui; }
 
 void textAt(ImDrawList* dl, float size, ImVec2 p, ImU32 col, const char* t) { dl->AddText(baseFont(), size, p, col, t); }
 ImVec2 textSize(float size, const char* t) { return baseFont()->CalcTextSizeA(size, FLT_MAX, 0, t); }
 
-// Background like the tech tree: dark blue-grey, darker edges, a faint chevron band.
+// Background like the tech tree: dark blue-grey, darker at the top and bottom edges.
 void background(ImDrawList* dl, float W, float H) {
     dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(W, H / 2), IM_COL32(22, 25, 30, 255), IM_COL32(22, 25, 30, 255),
                                 IM_COL32(31, 35, 42, 255), IM_COL32(31, 35, 42, 255));
     dl->AddRectFilledMultiColor(ImVec2(0, H / 2), ImVec2(W, H), IM_COL32(31, 35, 42, 255), IM_COL32(31, 35, 42, 255),
                                 IM_COL32(20, 22, 27, 255), IM_COL32(20, 22, 27, 255));
-    float cy = H * 0.55f, hh = 46;
-    for (float x = -40; x < W + 60; x += 64) {
-        ImVec2 pts[6] = {ImVec2(x, cy - hh), ImVec2(x + 22, cy - hh), ImVec2(x + 52, cy), ImVec2(x + 22, cy + hh),
-                         ImVec2(x, cy + hh), ImVec2(x + 30, cy)};
-        dl->AddConvexPolyFilled(pts, 6, IM_COL32(255, 255, 255, 5));
-    }
 }
 
 void topBar(ImDrawList* dl, float W, const char* section) {
@@ -484,9 +464,7 @@ void init() {
     static std::string iniPath = (exeDir() / "armor-lens-layout.ini").u8string();
     sd.ini_filename = iniPath.c_str();
     simgui_setup(&sd);
-    ImGuiIO& io = ImGui::GetIO();
-    ImFontConfig cfg;
-    io.Fonts->AddFontDefaultVector(&cfg);
+    loadFonts();
     ImGuiStyle& style = ImGui::GetStyle();
     ImGui::StyleColorsDark();
     style.WindowRounding = 6;
@@ -516,7 +494,6 @@ void init() {
 }
 
 void frame() {
-    if (S.fontsPending) loadGameFonts();
     simgui_frame_desc_t fd = {sapp_width(), sapp_height(), sapp_frame_duration(), sapp_dpi_scale()};
     simgui_new_frame(&fd);
 

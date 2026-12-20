@@ -79,6 +79,23 @@ add_executable(armor-lens
 if(WIN32)
   target_sources(armor-lens PRIVATE src/app/armor-lens.manifest src/app/armor-lens.rc)
 endif()
+
+# The fonts (assets/fonts) are built into the program as byte arrays.
+set(FONT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts)
+set(FONT_FILES
+  font_regular=${FONT_DIR}/PT_Sans-Web-Regular.ttf
+  font_bold=${FONT_DIR}/PT_Sans-Web-Bold.ttf
+  font_title=${FONT_DIR}/PT_Sans-Narrow-Web-Bold.ttf)
+string(REPLACE ";" "|" FONT_FILES_ARG "${FONT_FILES}")  # one argument for the script
+set(FONT_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/font_data.cpp)
+add_custom_command(
+  OUTPUT ${FONT_CPP}
+  COMMAND ${CMAKE_COMMAND} "-DOUT=${FONT_CPP}" "-DFILES=${FONT_FILES_ARG}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake ${FONT_DIR}/PT_Sans-Web-Regular.ttf ${FONT_DIR}/PT_Sans-Web-Bold.ttf
+          ${FONT_DIR}/PT_Sans-Narrow-Web-Bold.ttf
+  COMMENT "Embedding the fonts"
+  VERBATIM)
+target_sources(armor-lens PRIVATE ${FONT_CPP})
 target_link_libraries(armor-lens PRIVATE armor-lens-core armor-lens-ui)
 # The release version (tag v<version>); the update check compares it with the latest release.
 target_compile_definitions(armor-lens PRIVATE ARMOR_LENS_VERSION="${PROJECT_VERSION}")

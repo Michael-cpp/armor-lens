@@ -47,41 +47,38 @@ std::vector<std::string> nationFlagPaths(const std::string& nation) {
             "gui/maps/icons/flags/60x40/" + nation + ".png"};       // Lesta's nation menu
 }
 
-std::vector<std::string> classIconPaths(const std::string& cls, bool elite) {
-    const char* wg = cls == "LT" ? "lightTank" : cls == "MT" ? "mediumTank" : cls == "HT" ? "heavyTank" : cls == "TD" ? "atSpg" : "spg";
-    const char* lesta = cls == "LT" ? "lt" : cls == "MT" ? "st" : cls == "HT" ? "tt" : cls == "TD" ? "pt" : "sau";
-    return {std::string("gui/maps/icons/tech_tree/vehicle_classes/") + (elite ? "elite/" : "regular/") + wg + ".png",
-            std::string("gui/maps/icons/techtree/researchTree/node/vehicleTypeIcons/") + lesta + (elite ? "_gold" : "") + ".png"};
-}
-
 const Texture& nationFlag(Context& ctx, const std::string& nation, TexEffect effect) {
     return ctx.textures.first(*ctx.game->pkgs, nationFlagPaths(nation), effect);
 }
 
-const Texture& classIcon(Context& ctx, const std::string& cls, bool elite) {
-    return ctx.textures.first(*ctx.game->pkgs, classIconPaths(cls, elite));
+void drawClassMark(ImDrawList* dl, ImVec2 c, float size, const std::string& cls, ImU32 color) {
+    const float s = size / 2, line = std::max(1.0f, size / 12);
+    if (cls == "TD") {
+        ImVec2 a(c.x - s * 0.95f, c.y - s * 0.62f), b(c.x + s * 0.95f, c.y - s * 0.62f), d(c.x, c.y + s * 0.88f);
+        dl->AddTriangle(a, b, d, color, line);
+        dl->AddTriangleFilled(ImVec2(c.x - s * 0.42f, c.y - s * 0.30f), ImVec2(c.x + s * 0.42f, c.y - s * 0.30f), ImVec2(c.x, c.y + s * 0.38f), color);
+        return;
+    }
+    if (cls == "SPG") {
+        float h = s * 0.72f;
+        dl->AddRect(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), color, 0, 0, line);
+        dl->AddRectFilled(ImVec2(c.x - h * 0.45f, c.y - h * 0.45f), ImVec2(c.x + h * 0.45f, c.y + h * 0.45f), color);
+        return;
+    }
+    // rhombus with bars across it
+    ImVec2 top(c.x, c.y - s), right(c.x + s * 0.82f, c.y), bottom(c.x, c.y + s), left(c.x - s * 0.82f, c.y);
+    dl->AddQuad(top, right, bottom, left, color, line);
+    int bars = cls == "LT" ? 1 : cls == "MT" ? 2 : 3;
+    float gap = s * 0.42f, bh = std::max(1.0f, s * 0.20f);
+    for (int i = 0; i < bars; ++i) {
+        float y = c.y + (i - (bars - 1) / 2.0f) * gap;
+        float half = s * 0.82f * (1 - std::fabs(y - c.y) / s) * 0.62f;  // within the rhombus, with a margin
+        dl->AddRectFilled(ImVec2(c.x - half, y - bh / 2), ImVec2(c.x + half, y + bh / 2), color);
+    }
 }
 
 std::vector<AssetCheck> assetChecks(const std::vector<std::string>& nations) {
-    std::vector<AssetCheck> a = {
-        {"font Warhelios Regular", {"gui/gameface/fonts/Warhelios-Regular.ttf"}, false},
-        {"font Warhelios Bold", {"gui/gameface/fonts/Warhelios-Bold.ttf"}, false},
-        {"font PF DIN Max (titles)", {"gui/gameface/fonts/pfdinmax/PFDINMax-CompressedBold.ttf"}, true},
-        {"tree background", {"gui/maps/icons/tech_tree/background.png"}, true},
-        {"premium strip", {"gui/maps/icons/tech_tree/premium_background.png"}, true},
-        {"settings gear", {"gui/maps/icons/header_footer/footer_upscale.png", "gui/maps/icons/buttons/settings.png"}, true},
-        {"search icon", {"gui/maps/icons/ui_kit/input/icons/search_upscale.png", "gui/maps/icons/components/input/search_large.png"}, true},
-        {"back button", {"gui/maps/icons/header_footer/backNavigation_medium_default.png", "gui/maps/icons/components/text_button/back.png"}, true},
-        {"checkbox", {"gui/maps/icons/ui_kit/checkbox/primary_checkbox_border.png", "gui/maps/icons/components/checkbox/checkbox_m.png"}, true},
-        {"checkbox tick", {"gui/maps/icons/ui_kit/checkbox/icon_check.png", "gui/maps/icons/components/checkbox/icon_checked_m.png"}, true},
-        {"dropdown arrow", {"gui/maps/icons/lobby/armor_inspector/arrow.png"}, true},
-        {"penetration-chance gradient", {"gui/maps/icons/armor_inspector/penetration_chance.png"}, true},
-        {"shell icon", {"gui/maps/icons/shell/medium/ARMOR_PIERCING.png"}, false},
-    };
-    for (const char* cls : {"LT", "MT", "HT", "TD", "SPG"}) {
-        a.push_back({std::string("class icon ") + cls, classIconPaths(cls, false), false});
-        a.push_back({std::string("class icon ") + cls + " (premium)", classIconPaths(cls, true), false});
-    }
+    std::vector<AssetCheck> a;
     for (auto& n : nations) a.push_back({"flag " + n, nationFlagPaths(n), false});
     return a;
 }

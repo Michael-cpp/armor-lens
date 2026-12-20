@@ -3,8 +3,8 @@
 A viewer for World of Tanks and Mir Tankov armor. It reads the armor models straight from your own
 game installation and shows them in 3D, with the game's tech tree to pick vehicles from.
 
-A single portable program for Windows, Linux and macOS. No game files are included: everything you
-see (models, names, icons, flags, fonts) comes from the game you have installed.
+A single portable program for Windows, Linux and macOS. No game files are included: the models,
+vehicle names, flags and tech tree images come from the game you have installed.
 
 Not affiliated with or endorsed by Wargaming or Lesta Games.
 
@@ -69,6 +69,8 @@ Third-party code, each under its own license (details in `third_party/README.md`
 - [stb_image](https://github.com/nothings/stb): public domain or MIT
 - The SHA-512 and Ed25519 code in `src/app/signature.cpp` follows
   [TweetNaCl](https://tweetnacl.cr.yp.to/) (public domain).
+- [PT Sans](https://github.com/google/fonts/tree/main/ofl/ptsans) and PT Sans Narrow by ParaType,
+  built into the program: SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
 
 World of Tanks and Mir Tankov and their game data belong to Wargaming and Lesta Games. This project
 contains none of it; it only reads a game installation you already have.

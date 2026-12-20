@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace app {
 
@@ -24,55 +25,12 @@ const ImU32 kGold = IM_COL32(232, 190, 110, 255);
 
 std::string lower(const std::string& s) { return lowerUtf8(s); }
 
-// Draws `tex` to fill the rectangle, cropping to keep the aspect ratio.
-void imageCover(ImDrawList* dl, const Texture& tex, ImVec2 a, ImVec2 b, ImU32 tint = IM_COL32_WHITE) {
-    if (!tex.valid()) return;
-    float rw = b.x - a.x, rh = b.y - a.y, ta = (float)tex.width / tex.height, ra = rw / rh;
-    ImVec2 uv0(0, 0), uv1(1, 1);
-    if (ra > ta) { float v = ta / ra; uv0.y = (1 - v) / 2; uv1.y = 1 - uv0.y; }
-    else { float u = ra / ta; uv0.x = (1 - u) / 2; uv1.x = 1 - uv0.x; }
-    dl->AddImage(tex.id(), a, b, uv0, uv1, tint);
-}
-
 // Draws `tex` centered at c, scaled to fit w x h.
 void imageFit(ImDrawList* dl, const Texture& tex, ImVec2 c, float w, float h, ImU32 tint = IM_COL32_WHITE) {
     if (!tex.valid()) return;
     float s = std::min(w / tex.width, h / tex.height);
     float hw = tex.width * s / 2, hh = tex.height * s / 2;
     dl->AddImage(tex.id(), ImVec2(c.x - hw, c.y - hh), ImVec2(c.x + hw, c.y + hh), ImVec2(0, 0), ImVec2(1, 1), tint);
-}
-
-// Draws `tex` fitted into w x h around c, faded by an elliptical mask like the CSS
-// radial-gradient(rx ry at cx cy, black 0%, transparent 100%) the game uses for its node hover.
-// All mask values are fractions of the box. Per-vertex alpha on a fine grid gives the falloff.
-void imageRadialMask(ImDrawList* dl, const Texture& tex, ImVec2 c, float w, float h, float cx = 0.60f,
-                     float cy = 0.5365f, float rx = 0.617f, float ry = 0.375f) {
-    if (!tex.valid()) return;
-    float s = std::min(w / tex.width, h / tex.height);
-    float bw = tex.width * s, bh = tex.height * s;
-    ImVec2 a(c.x - bw / 2, c.y - bh / 2);
-    const int n = 24;
-    dl->PushTexture(tex.id());
-    dl->PrimReserve(n * n * 6, (n + 1) * (n + 1));
-    unsigned int base = dl->_VtxCurrentIdx;
-    for (int j = 0; j <= n; ++j)
-        for (int i = 0; i <= n; ++i) {
-            float u = (float)i / n, v = (float)j / n;
-            float du = (u - cx) / rx, dv = (v - cy) / ry;
-            float alpha = std::clamp(1.0f - std::sqrt(du * du + dv * dv), 0.0f, 1.0f);
-            dl->PrimWriteVtx(ImVec2(a.x + u * bw, a.y + v * bh), ImVec2(u, v), IM_COL32(255, 255, 255, (int)(alpha * 255)));
-        }
-    for (int j = 0; j < n; ++j)
-        for (int i = 0; i < n; ++i) {
-            unsigned int k = base + j * (n + 1) + i;
-            dl->PrimWriteIdx((ImDrawIdx)k);
-            dl->PrimWriteIdx((ImDrawIdx)(k + 1));
-            dl->PrimWriteIdx((ImDrawIdx)(k + n + 1));
-            dl->PrimWriteIdx((ImDrawIdx)(k + 1));
-            dl->PrimWriteIdx((ImDrawIdx)(k + n + 2));
-            dl->PrimWriteIdx((ImDrawIdx)(k + n + 1));
-        }
-    dl->PopTexture();
 }
 
 void text(ImDrawList* dl, ImFont* f, float size, ImVec2 p, ImU32 col, const std::string& s) {
@@ -165,7 +123,6 @@ std::string TreeView::draw(Context& ctx) {
 
     // background
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(27, 30, 36, 255));
-    imageCover(dl, ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/background.png"), ImVec2(0, kTopBar), ImVec2(W, H));
 
     const std::string& nation = g.nations[nation_];
     const NationExtras& ex = extras(ctx, nation);
@@ -227,10 +184,13 @@ std::string TreeView::drawTopBar(Context& ctx) {
     ImVec2 fa = ImGui::GetItemRectMin(), fb = ImGui::GetItemRectMax();
     if (searchActive || searchHovered)  // brighter border on hover / focus
         dl->AddRect(fa, fb, IM_COL32(255, 255, 255, searchActive ? 110 : 70), 2);
-    const Texture& mag = ctx.textures.first(*g.pkgs, {"gui/maps/icons/ui_kit/input/icons/search_upscale.png",
-                                                      "gui/maps/icons/components/input/search_large.png"});  // Lesta
-    imageFit(dl, mag, ImVec2(fa.x + 15 * rem, (fa.y + fb.y) / 2), 16 * rem, 16 * rem,
-             searchActive ? primary : (searchHovered ? IM_COL32(210, 206, 200, 255) : secondary));
+    {  // a magnifier: a ring and a handle
+        ImU32 c = searchActive ? primary : (searchHovered ? IM_COL32(210, 206, 200, 255) : secondary);
+        ImVec2 m(fa.x + 14 * rem, (fa.y + fb.y) / 2 - 1.5f * rem);
+        float r = 5 * rem;
+        dl->AddCircle(m, r, c, 0, 1.6f * rem);
+        dl->AddLine(ImVec2(m.x + r * 0.72f, m.y + r * 0.72f), ImVec2(m.x + r * 1.65f, m.y + r * 1.65f), c, 1.8f * rem);
+    }
     ImGui::PopStyleColor(6);
     ImGui::PopStyleVar(3);
     ImGui::PopFont();
@@ -242,24 +202,20 @@ std::string TreeView::drawTopBar(Context& ctx) {
     bool gearHovered = ImGui::IsItemHovered();
     ImVec2 ga = ImGui::GetItemRectMin(), gb = ImGui::GetItemRectMax();
     if (gearHovered) dl->AddRectFilled(ga, gb, IM_COL32(255, 255, 255, 18), 2);
-    // The game's main-menu gear: cell (2,2) of the footer icon atlas (4 x 5 cells of 64 px).
-    const Texture& footer = ctx.textures.get(*g.pkgs, "gui/maps/icons/header_footer/footer_upscale.png");
-    const Texture& lestaGear = ctx.textures.get(*g.pkgs, "gui/maps/icons/buttons/settings.png");  // Lesta: a single 14 px icon
-    ImVec2 gc((ga.x + gb.x) / 2, (ga.y + gb.y) / 2);
-    ImU32 gearTint = gearHovered ? IM_COL32_WHITE : IM_COL32(215, 215, 215, 255);
-    if (footer.valid()) {
-        float r = 11 * rem;
-        dl->AddImage(footer.id(), ImVec2(gc.x - r, gc.y - r), ImVec2(gc.x + r, gc.y + r), ImVec2(128.0f / 256, 128.0f / 320),
-                     ImVec2(192.0f / 256, 192.0f / 320), gearTint);
-    } else if (lestaGear.valid()) {
-        imageFit(dl, lestaGear, gc, 16 * rem, 16 * rem, gearTint);
-    } else {  // drawn: a ring with teeth
-        float r = 7 * rem;
-        for (int t = 0; t < 8; ++t) {
-            float a = t * 3.14159265f / 4;
-            dl->AddLine(ImVec2(gc.x + cosf(a) * r, gc.y + sinf(a) * r), ImVec2(gc.x + cosf(a) * (r + 3 * rem), gc.y + sinf(a) * (r + 3 * rem)), gearTint, 2.5f * rem);
+    {  // a gear: a toothed wheel (one filled outline) with a hole
+        ImVec2 gc((ga.x + gb.x) / 2, (ga.y + gb.y) / 2);
+        ImU32 c = gearHovered ? IM_COL32_WHITE : IM_COL32(200, 200, 202, 255);
+        const int teeth = 8, steps = teeth * 8;
+        const float rOut = 9 * rem, rIn = 6.6f * rem, pi = 3.14159265f;
+        std::vector<ImVec2> pts;
+        for (int i = 0; i < steps; ++i) {
+            float a = i * 2 * pi / steps;
+            float phase = std::fmod(a * teeth / (2 * pi) + 0.25f, 1.0f);  // 0..1 within one tooth period
+            float r = phase < 0.45f ? rOut : rIn;                         // a tooth over 45% of each period
+            pts.push_back(ImVec2(gc.x + std::cos(a) * r, gc.y + std::sin(a) * r));
         }
-        dl->AddCircle(gc, r, gearTint, 0, 2.5f * rem);
+        dl->AddPolyline(pts.data(), (int)pts.size(), c, ImDrawFlags_Closed, 1.7f * rem);
+        dl->AddCircle(gc, 2.8f * rem, c, 0, 1.7f * rem);
     }
     if (gearHovered) ImGui::SetTooltip("%s", tr("Settings"));
 
@@ -339,7 +295,6 @@ void TreeView::drawSidebar(Context& ctx, float top, float bottom) {
     float step = std::min(56 * rem, (bottom - 8 - y0) / std::max<size_t>(1, g.nations.size()));
     float k = step / 56;  // = rem, unless the window is too short for all flags
     float fw = 66 * k, fh = 46 * k;
-    const Texture& glow = ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/nation_highlight.png", TexEffect::Screen);
     for (size_t i = 0; i < g.nations.size(); ++i) {
         ImVec2 a(kSidebarX + 2, y0 + i * step), b(a.x + fw, a.y + fh);
         bool selected = (int)i == nation_;
@@ -349,8 +304,9 @@ void TreeView::drawSidebar(Context& ctx, float top, float bottom) {
         bool clicked = ImGui::InvisibleButton("##flag", ImVec2(fw, fh)) && !underPanel;
         bool hovered = ImGui::IsItemHovered() && !underPanel;
         ImGui::PopID();
-        if (selected && glow.valid())
-            dl->AddImage(glow.id(), ImVec2(a.x - 47 * k, a.y - 61 * k), ImVec2(a.x + (249 - 47) * k, a.y + (168 - 61) * k));
+        // the selected nation: the settings screen's orange stripe to the left of its flag
+        if (selected) dl->AddRectFilled(ImVec2(a.x - 8 * k, a.y), ImVec2(a.x - 5 * k, b.y), IM_COL32(226, 112, 42, 255));
+        else if (hovered) dl->AddRectFilled(ImVec2(a.x - 8 * k, a.y), ImVec2(a.x - 5 * k, b.y), IM_COL32(226, 112, 42, 90));
         const Texture& flag = nationFlag(ctx, g.nations[i], selected || hovered ? TexEffect::Bright130 : TexEffect::None);
         if (flag.valid()) dl->AddImage(flag.id(), a, b);
         if (hovered) ImGui::SetTooltip("%s", g.nationName(g.nations[i]).c_str());
@@ -410,23 +366,18 @@ bool TreeView::drawNode(Context& ctx, const wot::VehicleInfo& v, float cx, float
     if (hovered) hovered_ = v.id;
 
     ImVec2 imgC(cx, cy - 2 * u);
-    if (hovered) {
-        // The game's dotted hover floor in the node box, faded by the game's radial mask (tech tree CSS).
-        // Box measured against a game screenshot (1920 px): 110 x 88, centered 10 px right of the tank.
-        const Texture& floor = ctx.textures.get(*g.pkgs, premiumStyle ? "gui/maps/icons/tech_tree/vehicle_hover_premium.png"
-                                                                      : "gui/maps/icons/tech_tree/vehicle_hover.png");
-        imageRadialMask(dl, floor, ImVec2(imgC.x + 10 * u, imgC.y - 1 * u), 110 * u, 88 * u);
-    }
     if (v.id == highlight_ && ImGui::GetTime() < highlightUntil_) {
         float a = 0.5f + 0.5f * std::sin((float)ImGui::GetTime() * 8);
         dl->AddRect(hitA, hitB, IM_COL32(255, 200, 110, (int)(120 + 120 * a)), 6.0f, 2.0f);
     }
-    const Texture& icon = ctx.textures.first(*g.pkgs, {vehicleIconPath(v), vehicleIconFallback(v)});
-    imageFit(dl, icon, imgC, imgW, imgH, hovered ? IM_COL32_WHITE : IM_COL32(215, 215, 215, 255));
+    // hovered: the picture brighter (x1.3) and a little larger; the others slightly dimmed
+    const Texture& icon = ctx.textures.first(*g.pkgs, {vehicleIconPath(v), vehicleIconFallback(v)},
+                                             hovered ? TexEffect::Bright130 : TexEffect::None);
+    const float grow = hovered ? 1.08f : 1.0f;
+    imageFit(dl, icon, imgC, imgW * grow, imgH * grow, hovered ? IM_COL32_WHITE : IM_COL32(200, 200, 200, 255));
 
     // class mark + tier, upper left
-    const Texture& cls = classIcon(ctx, v.cls, premiumStyle);
-    imageFit(dl, cls, ImVec2(cx - 44 * u, cy - 16 * u), 16 * u, 16 * u);
+    drawClassMark(dl, ImVec2(cx - 44 * u, cy - 16 * u), 13 * u, v.cls, premiumStyle ? kGold : kTierColor);
     text(dl, ctx.fonts.title, 15 * u, ImVec2(cx - 34 * u, cy - 24 * u), premiumStyle ? kGold : kTierColor, romanTier(v.tier));
     // name, right of the image
     std::string name = g.displayName(v.id);
@@ -525,7 +476,7 @@ std::string TreeView::drawStrip(Context& ctx, float x0, float x1, float top, flo
     const NationExtras& ex = extras(ctx, nation);
     float scroll = scroll_[nation];
 
-    imageCover(dl, ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/premium_background.png"), ImVec2(0, top), ImVec2(W, bottom));
+    dl->AddRectFilled(ImVec2(0, top), ImVec2(W, bottom), IM_COL32(46, 35, 18, 255));  // warm brown, darker toward the bottom
     dl->AddRectFilledMultiColor(ImVec2(0, top), ImVec2(W, bottom), IM_COL32(60, 40, 10, 90), IM_COL32(60, 40, 10, 90),
                                 IM_COL32(20, 14, 6, 200), IM_COL32(20, 14, 6, 200));
     dl->AddLine(ImVec2(0, top), ImVec2(W, top), IM_COL32(200, 150, 70, 200));
@@ -552,8 +503,9 @@ std::string TreeView::drawStrip(Context& ctx, float x0, float x1, float top, flo
             bool hov = ImGui::IsItemHovered();
             ImGui::PopID();
             if (hov) dl->AddRectFilled(a, b, IM_COL32(255, 210, 140, 40), 4);
-            imageFit(dl, classIcon(ctx, v->cls, premium), ImVec2(a.x + 9, a.y + 13), 16, 16);
-            imageFit(dl, ctx.textures.first(*g.pkgs, {vehicleIconPath(*v), vehicleIconFallback(*v)}), ImVec2(a.x + 42, a.y + 12), 54, 43);
+            drawClassMark(dl, ImVec2(a.x + 9, a.y + 13), 13, v->cls, premium ? kGold : kTierColor);
+            imageFit(dl, ctx.textures.first(*g.pkgs, {vehicleIconPath(*v), vehicleIconFallback(*v)}, hov ? TexEffect::Bright130 : TexEffect::None),
+                     ImVec2(a.x + 42, a.y + 12), 54, 43, hov ? IM_COL32_WHITE : IM_COL32(215, 215, 215, 255));
             text(dl, ctx.fonts.bold, 13, ImVec2(a.x + 66, a.y + 5), hov ? IM_COL32_WHITE : (premium ? kGold : kNameColor),
                  g.displayName(v->id));
             if (hov) {
@@ -600,7 +552,7 @@ std::string TreeView::drawStrip(Context& ctx, float x0, float x1, float top, flo
 
 namespace {
 constexpr float kPanelPitchRem = 92;  // row pitch of the expanded panel: the game's --vehicleHeight
-constexpr float kPanelHeaderH = 80;   // header: 32 rem padding + 48 rem margin
+constexpr float kPanelHeaderH = 40;   // space above the first row, like the "other vehicles" header
 constexpr float kOtherHeaderH = 40;
 float easeInOut(float t) { return t < 0.5f ? 2 * t * t : 1 - (-2 * t + 2) * (-2 * t + 2) / 2; }
 }  // namespace
@@ -650,27 +602,9 @@ std::string TreeView::drawExpanded(Context& ctx, float x0, float x1, float top, 
     float scroll = scroll_[nation];
     int alpha = (int)(255 * e);
 
-    // background, header (laurel emblem) and glow, as in the game
+    // background
     dl->AddRectFilled(ImVec2(0, top), ImVec2(W, bottom), IM_COL32(46, 35, 18, 255));
-    imageCover(dl, ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/premium_background.png"), ImVec2(0, top), ImVec2(W, bottom));
-    // Sizes from the game's CSS, in rem (window height / 1080) like the flags:
-    // header 1920x269 rem at top -9 rem, 11 rem right of center; glow 1920x720 rem centered on the header;
-    // title 16 rem, 32 rem below the top.
-    const float rem = ImGui::GetIO().DisplaySize.y / 1080.0f;
-    const float hx = W / 2 + 11 * rem, hy = top - 9 * rem;
-    const Texture& glow = ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/premium_glow.png");
-    if (glow.valid())
-        dl->AddImage(glow.id(), ImVec2(hx - 960 * rem, hy + 134.5f * rem - 360 * rem), ImVec2(hx + 960 * rem, hy + 134.5f * rem + 360 * rem),
-                     ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, alpha));
-    const Texture& header = ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/premium_header.png");
-    if (header.valid())
-        dl->AddImage(header.id(), ImVec2(hx - 960 * rem, hy), ImVec2(hx + 960 * rem, hy + 269 * rem), ImVec2(0, 0), ImVec2(1, 1),
-                     IM_COL32(255, 255, 255, alpha));
     dl->AddLine(ImVec2(0, top), ImVec2(W, top), IM_COL32(200, 150, 70, (int)(200 * (1 - e) + 60 * e)));
-    const char* title = tr("PREMIUM VEHICLES");
-    const float titleSize = 16 * rem;
-    ImVec2 ts = textSize(ctx.fonts.bold, titleSize, title);
-    text(dl, ctx.fonts.bold, titleSize, ImVec2(hx - ts.x / 2, top + 32 * rem), IM_COL32(255, 232, 168, alpha), title);
 
     std::string clicked;
     float contentTop = top + kPanelHeaderH - panelScroll_;

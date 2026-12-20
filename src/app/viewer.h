@@ -85,7 +85,6 @@ private:
     wot::TriangleBvh bvh_;                       // visible triangles in game space, cpu triangle order
     bool penDirty_ = true;
     V3 penEye_ = {1e30f, 0, 0};
-    std::vector<unsigned char> chanceRamp_;      // the game's penetration-chance gradient, rgba
     char attackerSearch_[64] = {};
     int filterTier_ = 0, filterClass_ = 0, filterNation_ = 0;
     std::vector<int> attackerOrder_;             // vehicles sorted for the picker

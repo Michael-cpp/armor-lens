@@ -24,7 +24,6 @@ const std::unordered_map<std::string, const char*>& russian() {
         {"Click to view the armor", "Нажмите, чтобы посмотреть бронирование"},
         {"PREMIUM", "ПРЕМИУМ"},
         {"OTHER", "ДРУГИЕ"},
-        {"PREMIUM VEHICLES", "ПРЕМИУМ ТЕХНИКА"},
         {"OTHER VEHICLES", "ДРУГАЯ ТЕХНИКА"},
         {"premium vehicles", "премиум техника"},
         {"other vehicles", "другая техника"},

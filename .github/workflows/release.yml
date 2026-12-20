@@ -88,7 +88,9 @@ jobs:
             exit 1
           fi
           cd dist
-          sha512sum * > SHA512SUMS
+          # the version is signed too, so an older release can't be offered as an update
+          sums=$(sha512sum *)
+          printf 'version %s\n%s\n' "${GITHUB_REF_NAME#v}" "$sums" > SHA512SUMS
           key=$(mktemp)
           printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
           openssl pkeyutl -sign -inkey "$key" -rawin -in SHA512SUMS -out SHA512SUMS.sig

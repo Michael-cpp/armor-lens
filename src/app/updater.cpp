@@ -260,16 +260,19 @@ void installThread(std::string binUrl, std::string sumsUrl, std::string sigUrl) 
     std::string sums, sig, bin, err;
     if (!httpGet(sumsUrl, userAgent(), sums, err) || !httpGet(sigUrl, userAgent(), sig, err)) { fail("Download failed: ", err); return; }
     if (!ed25519Verify(kReleaseKey, sums, sig)) { fail("The release signature is not valid. Nothing was installed."); return; }
-    // the line "<sha512>  <file>" (sha512sum's format; "*<file>" in binary mode)
-    std::string expected;
+    // the line "version <x.y.z>", then lines "<sha512>  <file>" (sha512sum's format; "*<file>" in binary mode)
+    std::string expected, signedVersion;
     std::istringstream lines(sums);
     for (std::string line; std::getline(lines, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("version ", 0) == 0) { signedVersion = line.substr(8); continue; }
         size_t sp = line.find(' ');
         if (sp == std::string::npos) continue;
         std::string name = line.substr(line.find_first_not_of(" *", sp));
         if (name == want) expected = line.substr(0, sp);
     }
+    // the signed version, not the one GitHub reports, must be newer than this program
+    if (signedVersion.empty() || !newer(signedVersion, ARMOR_LENS_VERSION)) { fail("The release is not newer than this version. Nothing was installed."); return; }
     if (expected.size() != 128) { fail("The release does not list this platform's file."); return; }
     if (!httpGet(binUrl, userAgent(), bin, err)) { fail("Download failed: ", err); return; }
     if (sha512Hex(bin) != expected) { fail("The downloaded file does not match the release. Nothing was installed."); return; }
@@ -314,7 +317,9 @@ void installThread(std::string binUrl, std::string sumsUrl, std::string sigUrl) 
 
 const char* appVersion() { return ARMOR_LENS_VERSION; }
 
-fs::path exePath() {
+namespace {
+
+fs::path findExePath() {
 #if defined(_WIN32)
     wchar_t buf[MAX_PATH * 4];
     DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof buf / sizeof buf[0]));
@@ -333,6 +338,15 @@ fs::path exePath() {
     if (!ec) return p;
 #endif
     return fs::current_path() / "armor-lens";
+}
+
+}  // namespace
+
+// Found once, at startup: after an update has replaced the file, Linux reports the running
+// program as "<path> (deleted)".
+fs::path exePath() {
+    static const fs::path path = findExePath();
+    return path;
 }
 
 void openUrl(const std::string& url) {

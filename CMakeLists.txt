@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(armor_lens VERSION 0.1.2 LANGUAGES CXX)
+project(armor_lens VERSION 0.1.3 LANGUAGES CXX)
 if(WIN32)
   enable_language(RC)  # the exe icon resource
 endif()

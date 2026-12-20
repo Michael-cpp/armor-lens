@@ -77,6 +77,7 @@ const std::unordered_map<std::string, const char*>& russian() {
         {"Download failed: ", "Ошибка загрузки: "},
         {"The release signature is not valid. Nothing was installed.", "Подпись релиза недействительна. Ничего не установлено."},
         {"The release does not list this platform's file.", "В релизе нет файла для этой платформы."},
+        {"The release is not newer than this version. Nothing was installed.", "Релиз не новее этой версии. Ничего не установлено."},
         {"The downloaded file does not match the release. Nothing was installed.",
          "Загруженный файл не совпадает с релизом. Ничего не установлено."},
         {"Cannot write to the program's folder. Download the release by hand.",

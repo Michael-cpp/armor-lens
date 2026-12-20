@@ -1,6 +1,7 @@
 #include "gamedir.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -68,7 +69,13 @@ GameInstall inspectGameDir(const std::string& dir) {
     std::string version = readFile(root / "version.xml");
     g.version = tagText(version, "version");
     g.realm = tagText(version, "realm");
-    g.language = tagText(readFile(root / "game_info.xml"), "localization");
+    std::string info = readFile(root / "game_info.xml");
+    g.language = tagText(info, "localization");
+    g.lesta = info.find("wgc_publisher_id=\"lesta\"") != std::string::npos || fs::exists(root / "Tanki.exe", ec);
+    // Lesta clients keep their catalogs per language: res/text/<lang>/lc_messages
+    std::string lang;
+    for (char c : g.language) lang += (char)tolower((unsigned char)c);
+    if (!lang.empty() && fs::is_directory(root / "res" / "text" / fs::u8path(lang) / "lc_messages", ec)) g.textFolder = lang;
     g.ok = true;
     return g;
 }

@@ -22,10 +22,7 @@ const ImU32 kNameColor = IM_COL32(178, 182, 188, 255);
 const ImU32 kTierColor = IM_COL32(150, 154, 160, 255);
 const ImU32 kGold = IM_COL32(232, 190, 110, 255);
 
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)tolower((unsigned char)c);
-    return s;
-}
+std::string lower(const std::string& s) { return lowerUtf8(s); }
 
 // Draws `tex` to fill the rectangle, cropping to keep the aspect ratio.
 void imageCover(ImDrawList* dl, const Texture& tex, ImVec2 a, ImVec2 b, ImU32 tint = IM_COL32_WHITE) {
@@ -198,7 +195,7 @@ std::string TreeView::drawTopBar(Context& ctx) {
     text(dl, ctx.fonts.bold, 15, ImVec2(kSidebarX, 13), IM_COL32(220, 222, 226, 255), "ARMOR-LENS");
     float x = kSidebarX + textSize(ctx.fonts.bold, 15, "ARMOR-LENS").x + 14;
     dl->AddLine(ImVec2(x, 12), ImVec2(x, kTopBar - 12), IM_COL32(70, 74, 80, 255));
-    text(dl, ctx.fonts.bold, 15, ImVec2(x + 14, 13), IM_COL32(120, 124, 130, 255), "TECH TREE");
+    text(dl, ctx.fonts.bold, 15, ImVec2(x + 14, 13), IM_COL32(120, 124, 130, 255), tr("TECH TREE"));
 
     // search field and settings, in the game's UI-kit style: a medium input (30 rem, 18 rem text,
     // warm grey that brightens on focus) with the kit's magnifier; the game's main-menu gear for settings.
@@ -223,14 +220,15 @@ std::string TreeView::drawTopBar(Context& ctx) {
     ImGui::SetCursorPos(ImVec2(fx, fy));
     ImGui::SetNextItemWidth(searchW);
     ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 40));
-    ImGui::InputTextWithHint("##search", "Search vehicle", search_, sizeof search_);
+    ImGui::InputTextWithHint("##search", tr("Search vehicle"), search_, sizeof search_);
     ImGui::PopStyleColor();
     bool searchActive = ImGui::IsItemActive();
     bool searchHovered = ImGui::IsItemHovered();
     ImVec2 fa = ImGui::GetItemRectMin(), fb = ImGui::GetItemRectMax();
     if (searchActive || searchHovered)  // brighter border on hover / focus
         dl->AddRect(fa, fb, IM_COL32(255, 255, 255, searchActive ? 110 : 70), 2);
-    const Texture& mag = ctx.textures.get(*g.pkgs, "gui/maps/icons/ui_kit/input/icons/search_upscale.png");
+    const Texture& mag = ctx.textures.first(*g.pkgs, {"gui/maps/icons/ui_kit/input/icons/search_upscale.png",
+                                                      "gui/maps/icons/components/input/search_large.png"});  // Lesta
     imageFit(dl, mag, ImVec2(fa.x + 15 * rem, (fa.y + fb.y) / 2), 16 * rem, 16 * rem,
              searchActive ? primary : (searchHovered ? IM_COL32(210, 206, 200, 255) : secondary));
     ImGui::PopStyleColor(6);
@@ -246,13 +244,24 @@ std::string TreeView::drawTopBar(Context& ctx) {
     if (gearHovered) dl->AddRectFilled(ga, gb, IM_COL32(255, 255, 255, 18), 2);
     // The game's main-menu gear: cell (2,2) of the footer icon atlas (4 x 5 cells of 64 px).
     const Texture& footer = ctx.textures.get(*g.pkgs, "gui/maps/icons/header_footer/footer_upscale.png");
+    const Texture& lestaGear = ctx.textures.get(*g.pkgs, "gui/maps/icons/buttons/settings.png");  // Lesta: a single 14 px icon
+    ImVec2 gc((ga.x + gb.x) / 2, (ga.y + gb.y) / 2);
+    ImU32 gearTint = gearHovered ? IM_COL32_WHITE : IM_COL32(215, 215, 215, 255);
     if (footer.valid()) {
-        ImVec2 c((ga.x + gb.x) / 2, (ga.y + gb.y) / 2);
         float r = 11 * rem;
-        dl->AddImage(footer.id(), ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ImVec2(128.0f / 256, 128.0f / 320),
-                     ImVec2(192.0f / 256, 192.0f / 320), gearHovered ? IM_COL32_WHITE : IM_COL32(215, 215, 215, 255));
+        dl->AddImage(footer.id(), ImVec2(gc.x - r, gc.y - r), ImVec2(gc.x + r, gc.y + r), ImVec2(128.0f / 256, 128.0f / 320),
+                     ImVec2(192.0f / 256, 192.0f / 320), gearTint);
+    } else if (lestaGear.valid()) {
+        imageFit(dl, lestaGear, gc, 16 * rem, 16 * rem, gearTint);
+    } else {  // drawn: a ring with teeth
+        float r = 7 * rem;
+        for (int t = 0; t < 8; ++t) {
+            float a = t * 3.14159265f / 4;
+            dl->AddLine(ImVec2(gc.x + cosf(a) * r, gc.y + sinf(a) * r), ImVec2(gc.x + cosf(a) * (r + 3 * rem), gc.y + sinf(a) * (r + 3 * rem)), gearTint, 2.5f * rem);
+        }
+        dl->AddCircle(gc, r, gearTint, 0, 2.5f * rem);
     }
-    if (gearHovered) ImGui::SetTooltip("Settings");
+    if (gearHovered) ImGui::SetTooltip("%s", tr("Settings"));
 
     std::string needle = lower(search_);
     if (!needle.empty()) {
@@ -276,10 +285,10 @@ std::string TreeView::drawTopBar(Context& ctx) {
         ImGui::Begin("##searchresults", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing);
-        if (hits.empty()) ImGui::TextDisabled("No vehicles found");
+        if (hits.empty()) ImGui::TextDisabled("%s", tr("No vehicles found"));
         for (auto& h : hits) {
             ImGui::PushID(h.id.c_str());
-            const Texture& flag = ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/nations/" + h.nation + ".png");
+            const Texture& flag = nationFlag(ctx, h.nation);
             ImVec2 p = ImGui::GetCursorScreenPos();
             bool sel = ImGui::Selectable("##hit", false, 0, ImVec2(0, 22));
             ImDrawList* wl = ImGui::GetWindowDrawList();
@@ -305,7 +314,7 @@ void TreeView::drawSidebar(Context& ctx, float top, float bottom) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const std::string& nation = g.nations[nation_];
     std::string title = g.nationName(nation);
-    for (char& c : title) c = (char)toupper((unsigned char)c);
+    title = upperUtf8(title);
     text(dl, ctx.fonts.title, 30, ImVec2(kSidebarX, top + 62), IM_COL32(235, 236, 238, 255), title);
 
     // Like the game: flags are 66x46 rem, 56 rem apart, where the game's rem is window height / 1080
@@ -328,8 +337,7 @@ void TreeView::drawSidebar(Context& ctx, float top, float bottom) {
         ImGui::PopID();
         if (selected && glow.valid())
             dl->AddImage(glow.id(), ImVec2(a.x - 47 * k, a.y - 61 * k), ImVec2(a.x + (249 - 47) * k, a.y + (168 - 61) * k));
-        std::string flagPath = "gui/maps/icons/tech_tree/nations/" + g.nations[i] + ".png";
-        const Texture& flag = ctx.textures.get(*g.pkgs, flagPath, selected || hovered ? TexEffect::Bright130 : TexEffect::None);
+        const Texture& flag = nationFlag(ctx, g.nations[i], selected || hovered ? TexEffect::Bright130 : TexEffect::None);
         if (flag.valid()) dl->AddImage(flag.id(), a, b);
         if (hovered) ImGui::SetTooltip("%s", g.nationName(g.nations[i]).c_str());
         if (clicked) nation_ = (int)i;
@@ -350,8 +358,8 @@ void TreeView::drawRuler(Context& ctx, float x0, float x1, float y) {
         ImVec2 ts = textSize(ctx.fonts.title, 18, r);
         text(dl, ctx.fonts.title, 18, ImVec2(cx - ts.x / 2, y - 10), IM_COL32(200, 203, 208, 255), r);
         if (c == 11) {
-            ImVec2 ns = textSize(ctx.fonts.bold, 12, "NEW TIER");
-            text(dl, ctx.fonts.bold, 12, ImVec2(cx - ns.x / 2, y + 22), IM_COL32(220, 222, 226, 255), "NEW TIER");
+            ImVec2 ns = textSize(ctx.fonts.bold, 12, tr("NEW TIER"));
+            text(dl, ctx.fonts.bold, 12, ImVec2(cx - ns.x / 2, y + 22), IM_COL32(220, 222, 226, 255), tr("NEW TIER"));
         }
     }
     dl->PopClipRect();
@@ -403,7 +411,7 @@ bool TreeView::drawNode(Context& ctx, const wot::VehicleInfo& v, float cx, float
     imageFit(dl, icon, imgC, imgW, imgH, hovered ? IM_COL32_WHITE : IM_COL32(215, 215, 215, 255));
 
     // class mark + tier, upper left
-    const Texture& cls = ctx.textures.get(*g.pkgs, classIconPath(v.cls, premiumStyle));
+    const Texture& cls = classIcon(ctx, v.cls, premiumStyle);
     imageFit(dl, cls, ImVec2(cx - 44 * u, cy - 16 * u), 16 * u, 16 * u);
     text(dl, ctx.fonts.title, 15 * u, ImVec2(cx - 34 * u, cy - 24 * u), premiumStyle ? kGold : kTierColor, romanTier(v.tier));
     // name, right of the image
@@ -415,9 +423,9 @@ bool TreeView::drawNode(Context& ctx, const wot::VehicleInfo& v, float cx, float
         ImGui::PushFont(ctx.fonts.bold, 16);
         ImGui::TextUnformatted(g.displayName(v.id, false).c_str());
         ImGui::PopFont();
-        ImGui::TextDisabled("Tier %s  -  %s", romanTier(v.tier), className(v.cls));
+        ImGui::TextDisabled(tr("Tier %s  -  %s"), romanTier(v.tier), className(v.cls));
         ImGui::Separator();
-        ImGui::TextUnformatted("Click to view the armor");
+        ImGui::TextUnformatted(tr("Click to view the armor"));
         ImGui::EndTooltip();
     }
     return clicked;
@@ -510,8 +518,8 @@ std::string TreeView::drawStrip(Context& ctx, float x0, float x1, float top, flo
 
     float premTop = top + 12, otherTop = premTop + kStripRowH + 12;
     dl->AddLine(ImVec2(kSidebarX, otherTop - 6), ImVec2(W - 20, otherTop - 6), IM_COL32(200, 150, 70, 70));
-    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, premTop + 4), kGold, "PREMIUM");
-    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, otherTop + 4), IM_COL32(200, 190, 170, 255), "OTHER");
+    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, premTop + 4), kGold, tr("PREMIUM"));
+    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, otherTop + 4), IM_COL32(200, 190, 170, 255), tr("OTHER"));
 
     std::string clicked;
     dl->PushClipRect(ImVec2(x0 - 20, top), ImVec2(x1, bottom), true);
@@ -530,21 +538,21 @@ std::string TreeView::drawStrip(Context& ctx, float x0, float x1, float top, flo
             bool hov = ImGui::IsItemHovered();
             ImGui::PopID();
             if (hov) dl->AddRectFilled(a, b, IM_COL32(255, 210, 140, 40), 4);
-            imageFit(dl, ctx.textures.get(*g.pkgs, classIconPath(v->cls, premium)), ImVec2(a.x + 9, a.y + 13), 16, 16);
+            imageFit(dl, classIcon(ctx, v->cls, premium), ImVec2(a.x + 9, a.y + 13), 16, 16);
             imageFit(dl, ctx.textures.first(*g.pkgs, {vehicleIconPath(*v), vehicleIconFallback(*v)}), ImVec2(a.x + 42, a.y + 12), 54, 43);
             text(dl, ctx.fonts.bold, 13, ImVec2(a.x + 66, a.y + 5), hov ? IM_COL32_WHITE : (premium ? kGold : kNameColor),
                  g.displayName(v->id));
             if (hov) {
                 ImGui::BeginTooltip();
                 ImGui::TextUnformatted(g.displayName(v->id, false).c_str());
-                ImGui::TextDisabled("Tier %s  -  %s", romanTier(v->tier), className(v->cls));
+                ImGui::TextDisabled(tr("Tier %s  -  %s"), romanTier(v->tier), className(v->cls));
                 ImGui::EndTooltip();
             }
             if (hit) clicked = v->id;
 
             if (items.size() > 1) {
                 char label[48];
-                snprintf(label, sizeof label, "+%d more", (int)items.size() - 1);
+                snprintf(label, sizeof label, tr("+%d more"), (int)items.size() - 1);
                 ImVec2 ls = textSize(ctx.fonts.bold, 12, label);
                 ImVec2 m(a.x + 66, rowTop + 24);
                 ImGui::SetCursorScreenPos(m);
@@ -554,7 +562,7 @@ std::string TreeView::drawStrip(Context& ctx, float x0, float x1, float top, flo
                 text(dl, ctx.fonts.bold, 12, m, mh ? IM_COL32_WHITE : IM_COL32(200, 190, 170, 220), label);
                 if (ImGui::BeginPopup("list")) {
                     stripPopupOpen_ = true;
-                    ImGui::TextDisabled("Tier %s - %s", romanTier(kv.first), premium ? "premium vehicles" : "other vehicles");
+                    ImGui::TextDisabled(tr("Tier %s - %s"), romanTier(kv.first), premium ? tr("premium vehicles") : tr("other vehicles"));
                     ImGui::Separator();
                     for (auto& it : items)
                         if (ImGui::Selectable((g.displayName(it.id, false) + "##" + it.id).c_str())) clicked = it.id;
@@ -645,7 +653,7 @@ std::string TreeView::drawExpanded(Context& ctx, float x0, float x1, float top, 
         dl->AddImage(header.id(), ImVec2(hx - 960 * rem, hy), ImVec2(hx + 960 * rem, hy + 269 * rem), ImVec2(0, 0), ImVec2(1, 1),
                      IM_COL32(255, 255, 255, alpha));
     dl->AddLine(ImVec2(0, top), ImVec2(W, top), IM_COL32(200, 150, 70, (int)(200 * (1 - e) + 60 * e)));
-    const char* title = "PREMIUM VEHICLES";
+    const char* title = tr("PREMIUM VEHICLES");
     const float titleSize = 16 * rem;
     ImVec2 ts = textSize(ctx.fonts.bold, titleSize, title);
     text(dl, ctx.fonts.bold, titleSize, ImVec2(hx - ts.x / 2, top + 32 * rem), IM_COL32(255, 232, 168, alpha), title);
@@ -670,9 +678,9 @@ std::string TreeView::drawExpanded(Context& ctx, float x0, float x1, float top, 
     }
 
     // "OTHER VEHICLES" section label
-    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, otherTop - kOtherHeaderH + 10), IM_COL32(220, 205, 175, alpha), "OTHER VEHICLES");
+    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, otherTop - kOtherHeaderH + 10), IM_COL32(220, 205, 175, alpha), tr("OTHER VEHICLES"));
     dl->AddLine(ImVec2(kSidebarX, otherTop - 12), ImVec2(W - 20, otherTop - 12), IM_COL32(200, 150, 70, (int)(70 * e)));
-    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, contentTop + 10), IM_COL32(255, 228, 192, alpha), "PREMIUM");
+    text(dl, ctx.fonts.title, 16, ImVec2(kSidebarX, contentTop + 10), IM_COL32(255, 228, 192, alpha), tr("PREMIUM"));
 
     // vehicles: full tree nodes, one column per tier
     ImGui::PushClipRect(ImVec2(x0 - 20, clipA.y), ImVec2(x1, bottom), true);

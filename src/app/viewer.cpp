@@ -1,6 +1,7 @@
 #include "viewer.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cfloat>
 #include <cmath>
@@ -67,10 +68,7 @@ std::string moduleName(wot::Localizer& text, const wot::Component& c) {
     return s.empty() ? c.name : s;
 }
 
-std::string lowerCase(std::string s) {
-    for (char& c : s) c = (char)tolower((unsigned char)c);
-    return s;
-}
+std::string lowerCase(const std::string& s) { return lowerUtf8(s); }
 
 bool isTechnicalEntry(const std::string& id) {  // as in the tech tree: bots, dummies, training maps
     static const char* markers[] = {"MapsTraining", "Dummy", "_bot", "Bot_", "Pillbox", "Bomber", "Env_"};
@@ -110,7 +108,7 @@ struct PanelUi {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddLine(ImVec2(wp.x, wp.y + h), ImVec2(wp.x + ww, wp.y + h), IM_COL32(196, 198, 192, 46));
         std::string up(t);
-        for (auto& ch : up) ch = (char)toupper((unsigned char)ch);
+        up = upperUtf8(up);
         ImVec2 ts = ctx.fonts.bold->CalcTextSizeA(fs, FLT_MAX, 0, up.c_str());
         dl->AddText(ctx.fonts.bold, fs, ImVec2(wp.x + 16 * rem, wp.y + (h - ts.y) / 2), kPrimary, up.c_str());
         ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, wp.y + h + 1));
@@ -150,17 +148,28 @@ struct PanelUi {
         ImVec2 b0(p.x, p.y + (h - box) / 2), b1(b0.x + box, b0.y + box);
         const Texture& bg = tex("gui/maps/icons/ui_kit/checkbox/background.png");
         const Texture& border = tex("gui/maps/icons/ui_kit/checkbox/primary_checkbox_border.png");
+        const Texture& lestaBox = tex("gui/maps/icons/components/checkbox/checkbox_m.png");  // Lesta: box and border in one
+        ImU32 frame = IM_COL32(255, 255, 255, hov || *v ? 255 : 230);
+        ImVec2 m((b0.x + b1.x) / 2, (b0.y + b1.y) / 2);
         if (bg.valid()) dl->AddImage(bg.id(), b0, b1);
         else dl->AddRectFilled(b0, b1, IM_COL32(30, 31, 33, 255), rem);
-        if (border.valid()) dl->AddImage(border.id(), b0, b1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, hov || *v ? 255 : 230));
+        if (border.valid()) dl->AddImage(border.id(), b0, b1, ImVec2(0, 0), ImVec2(1, 1), frame);
+        // Lesta's 40 px image: an 18 px frame (pixels 11..28) in an orange glow; only the frame is used
+        else if (lestaBox.valid()) dl->AddImage(lestaBox.id(), b0, b1, ImVec2(11 / 40.0f, 11 / 40.0f), ImVec2(29 / 40.0f, 29 / 40.0f), frame);
         else dl->AddRect(b0, b1, IM_COL32(237, 230, 217, 110), rem);
         if (hov) dl->AddRectFilled(b0, b1, ImGui::IsItemActive() ? IM_COL32(0, 0, 0, 61) : IM_COL32(237, 230, 217, 61), rem);
         if (*v) {
-            float c = 20 * rem;
-            ImVec2 m((b0.x + b1.x) / 2, (b0.y + b1.y) / 2);
             const Texture& check = tex("gui/maps/icons/ui_kit/checkbox/icon_check.png");
-            if (check.valid()) dl->AddImage(check.id(), ImVec2(m.x - c / 2, m.y - c / 2), ImVec2(m.x + c / 2, m.y + c / 2));
-            else dl->AddRectFilled(ImVec2(m.x - 4 * rem, m.y - 4 * rem), ImVec2(m.x + 4 * rem, m.y + 4 * rem), kPrimary);
+            const Texture& lestaCheck = tex("gui/maps/icons/components/checkbox/icon_checked_m.png");  // 19 x 20 in a 40 px box
+            if (check.valid()) {
+                float c = 20 * rem;
+                dl->AddImage(check.id(), ImVec2(m.x - c / 2, m.y - c / 2), ImVec2(m.x + c / 2, m.y + c / 2));
+            } else if (lestaCheck.valid()) {
+                float ch = box * 0.8f, cw = ch * 19 / 20;  // 19 x 20, fitted inside the box
+                dl->AddImage(lestaCheck.id(), ImVec2(m.x - cw / 2, m.y - ch / 2), ImVec2(m.x + cw / 2, m.y + ch / 2));
+            } else {
+                dl->AddRectFilled(ImVec2(m.x - 4 * rem, m.y - 4 * rem), ImVec2(m.x + 4 * rem, m.y + 4 * rem), kPrimary);
+            }
         }
         dl->AddText(ctx.fonts.ui, fs, ImVec2(b1.x + 8 * rem, p.y + (h - ts.y) / 2), hov || *v ? kPrimary : kSecondary, label);
         space(4);
@@ -195,6 +204,10 @@ struct PanelUi {
         if (arrow.valid()) {
             if (open) dl->AddImage(arrow.id(), a0, a1, ImVec2(0, 1), ImVec2(1, 0));  // flipped, like the opened state
             else dl->AddImage(arrow.id(), a0, a1);
+        } else {  // drawn, for clients without the inspector's arrow
+            ImU32 c = hov || open ? kPrimary : kSecondary;
+            if (open) dl->AddTriangleFilled(ImVec2(a0.x, a1.y), ImVec2(a1.x, a1.y), ImVec2((a0.x + a1.x) / 2, a0.y), c);
+            else dl->AddTriangleFilled(a0, ImVec2(a1.x, a0.y), ImVec2((a0.x + a1.x) / 2, a1.y), c);
         }
         if (clicked) ImGui::OpenPopup("##list");
 
@@ -285,7 +298,7 @@ struct PanelUi {
         dl->AddRect(t0, t1, IM_COL32(237, 230, 217, hov ? 90 : 45), 2 * rem);
         float x = t0.x + 10 * rem, cy = (t0.y + t1.y) / 2;
         if (info) {
-            const Texture& cls = tex(classIconPath(info->cls, false).c_str());
+            const Texture& cls = classIcon(ctx, info->cls, false);
             if (cls.valid()) dl->AddImage(cls.id(), ImVec2(x, cy - 10 * rem), ImVec2(x + 20 * rem, cy + 10 * rem));
             x += 26 * rem;
             const char* tier = romanTier(info->tier);
@@ -293,7 +306,7 @@ struct PanelUi {
             dl->AddText(ctx.fonts.bold, fs, ImVec2(x, cy - ts.y / 2), kSecondary, tier);
             x += ts.x + 8 * rem;
         }
-        const char* change = "Change";
+        const char* change = tr("Change");
         ImVec2 cs = ctx.fonts.ui->CalcTextSizeA(14 * rem, FLT_MAX, 0, change);
         float cx = t1.x - 10 * rem - cs.x;
         dl->AddText(ctx.fonts.ui, 14 * rem, ImVec2(cx, cy - cs.y / 2), hov ? kPrimary : kTertiary, change);
@@ -333,10 +346,10 @@ struct PanelUi {
                 dl->AddText(f, fs, ImVec2(cx - ts.x / 2, y), col, txt);
                 y += ts.y;
             };
-            centered(ctx.fonts.bold, 14 * rem, s.premium ? IM_COL32(232, 190, 110, 255) : kSecondary, wot::shellKindName(s.kind));
+            centered(ctx.fonts.bold, 14 * rem, s.premium ? IM_COL32(232, 190, 110, 255) : kSecondary, tr(wot::shellKindName(s.kind)));
             char t1[32], t2[32];
-            snprintf(t1, sizeof t1, "%.0f mm", s.piercingAt(distance));
-            snprintf(t2, sizeof t2, "%.0f HP", s.damage);
+            snprintf(t1, sizeof t1, tr("%.0f mm"), s.piercingAt(distance));
+            snprintf(t2, sizeof t2, tr("%.0f HP"), s.damage);
             centered(ctx.fonts.ui, 16 * rem, on || hov ? kPrimary : kSecondary, t1);
             centered(ctx.fonts.ui, 13 * rem, kTertiary, t2);
             if (hov) {
@@ -345,10 +358,10 @@ struct PanelUi {
                 ImGui::PushFont(ctx.fonts.bold, 16);
                 ImGui::TextUnformatted(name.empty() ? s.name.c_str() : name.c_str());
                 ImGui::PopFont();
-                ImGui::Text("%s, %.0f mm caliber", wot::shellKindName(s.kind), s.caliber);
-                ImGui::Text("Penetration %.0f mm at 100 m, %.0f mm at 500 m", s.piercing[0], s.piercing[1]);
-                if (s.ricochet < 90) ImGui::Text("Ricochet from %.0f\xc2\xb0", s.ricochet);
-                if (s.normalization > 0) ImGui::Text("Normalization %.0f\xc2\xb0", s.normalization);
+                ImGui::Text(tr("%s, %.0f mm caliber"), tr(wot::shellKindName(s.kind)), s.caliber);
+                ImGui::Text(tr("Penetration %.0f mm at 100 m, %.0f mm at 500 m"), s.piercing[0], s.piercing[1]);
+                if (s.ricochet < 90) ImGui::Text(tr("Ricochet from %.0f\xc2\xb0"), s.ricochet);
+                if (s.normalization > 0) ImGui::Text(tr("Normalization %.0f\xc2\xb0"), s.normalization);
                 ImGui::EndTooltip();
             }
         }
@@ -662,7 +675,9 @@ std::string Viewer::setAttacker(Context& ctx, const std::string& id) {
         loadAttackerShells(ctx);
         return "";
     } catch (const std::exception& e) {
-        attackerError_ = std::string("Cannot load ") + g.displayName(id, false) + ": " + e.what();
+        char msg[512];
+        snprintf(msg, sizeof msg, tr("Cannot load %s: %s"), g.displayName(id, false).c_str(), e.what());
+        attackerError_ = msg;
         return attackerError_;
     }
 }
@@ -804,7 +819,7 @@ bool Viewer::ui(Context& ctx) {
                                 IM_COL32(10, 11, 14, 0), IM_COL32(10, 11, 14, 0));
 
     // back: chevron + "TECH TREE" (a small window so only this area captures the mouse)
-    const char* crumb = "TECH TREE";
+    const char* crumb = tr("TECH TREE");
     const float crumbSize = 18;
     ImVec2 cs = ctx.fonts.bold->CalcTextSizeA(crumbSize, FLT_MAX, 0, crumb);
     const float bx = 14, bw = 34 + cs.x + 16, bh = kTopBar - 16;
@@ -816,7 +831,7 @@ bool Viewer::ui(Context& ctx) {
                                               ImGuiWindowFlags_NoBackground);
     if (ImGui::InvisibleButton("##back", ImVec2(bw, bh))) back = true;
     bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
-    if (hov) ImGui::SetTooltip("Back to the tech tree (Esc)");
+    if (hov) ImGui::SetTooltip("%s", tr("Back to the tech tree (Esc)"));
     ImGui::End();
     ImGui::PopStyleVar(2);
     const float cy = kTopBar / 2;
@@ -824,7 +839,12 @@ bool Viewer::ui(Context& ctx) {
                      : hov ? "gui/maps/icons/header_footer/backNavigation_medium_hover.png"
                            : "gui/maps/icons/header_footer/backNavigation_medium_default.png";
     const Texture& chevron = ctx.textures.get(*g.pkgs, icon);
+    const Texture& lestaBack = ctx.textures.get(*g.pkgs, hov || act ? "gui/maps/icons/components/text_button/back_hover.png"
+                                                                    : "gui/maps/icons/components/text_button/back.png");
     if (chevron.valid()) dl->AddImage(chevron.id(), ImVec2(bx - 22, cy - 40), ImVec2(bx + 58, cy + 40));
+    else if (lestaBack.valid()) dl->AddImage(lestaBack.id(), ImVec2(bx + 2, cy - 14), ImVec2(bx + 30, cy + 14));  // Lesta, 32 px
+    else dl->AddPolyline(std::array<ImVec2, 3>{ImVec2(bx + 21, cy - 9), ImVec2(bx + 12, cy), ImVec2(bx + 21, cy + 9)}.data(), 3,
+                         hov ? IM_COL32(230, 232, 236, 255) : IM_COL32(150, 154, 160, 255), 0, 2.5f);
     dl->AddText(ctx.fonts.bold, crumbSize, ImVec2(bx + 34, cy - cs.y / 2), hov ? IM_COL32(230, 232, 236, 255) : IM_COL32(150, 154, 160, 255), crumb);
     float x = bx + bw + 12;
     dl->AddLine(ImVec2(x, cy - 16), ImVec2(x, cy + 16), IM_COL32(255, 255, 255, 50));
@@ -836,14 +856,14 @@ bool Viewer::ui(Context& ctx) {
     if (info) {
         bool premium = g.trees.count(info->nation) && g.trees[info->nation].premium.find(info->id);
         const float fs = 36;
-        const Texture& flag = ctx.textures.get(*g.pkgs, "gui/maps/icons/tech_tree/nations/" + info->nation + ".png");
+        const Texture& flag = nationFlag(ctx, info->nation);
         if (flag.valid()) dl->AddImage(flag.id(), ImVec2(x, cy - 19), ImVec2(x + 54, cy + 19));
         x += 54 + 18;
         const char* tier = romanTier(info->tier);
         ImVec2 ts = ctx.fonts.title->CalcTextSizeA(fs, FLT_MAX, 0, tier);
         dl->AddText(ctx.fonts.title, fs, ImVec2(x, cy - ts.y / 2), premium ? IM_COL32(232, 190, 110, 255) : IM_COL32(214, 214, 216, 255), tier);
         x += ts.x + 16;
-        const Texture& cls = ctx.textures.get(*g.pkgs, classIconPath(info->cls, premium));
+        const Texture& cls = classIcon(ctx, info->cls, premium);
         if (cls.valid()) dl->AddImage(cls.id(), ImVec2(x, cy - 15), ImVec2(x + 30, cy + 15));
         x += 30 + 16;
         std::string name = g.displayName(id_, false);
@@ -864,10 +884,10 @@ bool Viewer::ui(Context& ctx) {
         ImGui::PushStyleColor(ImGuiCol_PopupBg, bg);
         ImGui::BeginTooltip();
         ImGui::PushFont(ctx.fonts.bold, 16);  // header, like the tech tree's tooltips
-        ImGui::TextUnformatted(gr.part.c_str());
+        ImGui::TextUnformatted(tr(gr.part.c_str()));
         ImGui::PopFont();
-        if (gr.thickness < 0) ImGui::TextUnformatted("Module (not armor)");
-        else ImGui::Text("%g mm", gr.thickness);
+        if (gr.thickness < 0) ImGui::TextUnformatted(tr("Module (not armor)"));
+        else ImGui::Text(tr("%g mm"), gr.thickness);
         ImGui::EndTooltip();
         ImGui::PopStyleColor();
     }
@@ -903,48 +923,48 @@ void Viewer::modelPanel(Context& ctx, float top) {
                                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
     const wot::Vehicle& v = vehicle_;
 
-    ui.titleBar("Configuration", kTopBar);  // as tall as the vehicle header, so the titles line up
+    ui.titleBar(tr("Configuration"), kTopBar);  // as tall as the vehicle header, so the titles line up
     int tab = mode_ == Mode::Armor ? 0 : 1;
-    if (ui.tabs("Armor", "Penetration", &tab)) setMode(tab ? Mode::Penetration : Mode::Armor);
+    if (ui.tabs(tr("Armor"), tr("Penetration"), &tab)) setMode(tab ? Mode::Penetration : Mode::Armor);
     const bool pen = mode_ == Mode::Penetration;
     // the target's modules and the display options live on the Armor tab and apply to both
     if (!pen) {
-        if (ui.dropdown("Chassis", &chassis_, v.chassis)) configure(false);
-        if (ui.dropdown("Turret", &turret_, v.turrets)) {
+        if (ui.dropdown(tr("Chassis"), &chassis_, v.chassis)) configure(false);
+        if (ui.dropdown(tr("Turret"), &turret_, v.turrets)) {
             gun_ = (int)v.turrets[turret_].guns.size() - 1;
             configure(false);
         }
-        if (ui.dropdown("Gun", &gun_, v.turrets[turret_].guns)) configure(false);
+        if (ui.dropdown(tr("Gun"), &gun_, v.turrets[turret_].guns)) configure(false);
     }
 
     if (pen) {
-        ui.header("Attacker");
+        ui.header(tr("Attacker"));
         ImGui::PushID("attacker");
         const wot::VehicleInfo* ai = ctx.game->info(attackerId_);
-        if (ui.vehicleButton(ai, attackerId_.empty() ? std::string("Choose a vehicle") : ctx.game->displayName(attackerId_, false)))
+        if (ui.vehicleButton(ai, attackerId_.empty() ? std::string(tr("Choose a vehicle")) : ctx.game->displayName(attackerId_, false)))
             ImGui::OpenPopup("##attackerpick");
         attackerPicker(ctx, rem, x0 - 8 * rem, ImGui::GetItemRectMin().y);
         if (!attackerError_.empty()) { ui.note(attackerError_.c_str(), IM_COL32(230, 120, 100, 255)); ui.space(6); }
         if (!attackerGuns_.empty()) {
-            if (ui.dropdown("Gun", &attackerGun_, attackerGuns_)) loadAttackerShells(ctx);
+            if (ui.dropdown(tr("Gun"), &attackerGun_, attackerGuns_)) loadAttackerShells(ctx);
             if (ui.shellCards(shells_, &shell_, distance_)) penDirty_ = true;
-            if (shells_.empty()) ui.note("This gun has no shells to compare.", kTertiary);
-            if (ui.slider("Distance", &distance_, 0, 500, 10, "%.0f m")) penDirty_ = true;
+            if (shells_.empty()) ui.note(tr("This gun has no shells to compare."), kTertiary);
+            if (ui.slider(tr("Distance"), &distance_, 0, 500, 10, tr("%.0f m"))) penDirty_ = true;
         }
         ImGui::PopID();
     }
 
     if (!pen) {
         ui.separator();
-        ui.header("Display");
+        ui.header(tr("Display"));
         for (int i = 0; i < 4; ++i)
-            if (ui.checkbox(kParts[i], &partVisible_[i])) rebuildBuffers();
-        ui.checkbox("Triangle edges", &edges_);
-        if (ui.checkbox("Highlight primary armor", &highlightPrimary_)) { recolor(); rebuildBuffers(); }
+            if (ui.checkbox(tr(kParts[i]), &partVisible_[i])) rebuildBuffers();
+        ui.checkbox(tr("Triangle edges"), &edges_);
+        if (ui.checkbox(tr("Highlight primary armor"), &highlightPrimary_)) { recolor(); rebuildBuffers(); }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
             ImGui::BeginTooltip();
             ImGui::PushTextWrapPos(ImGui::GetFontSize() * 22);
-            ImGui::TextUnformatted("The front, side and rear plates the game uses for the vehicle's nominal armor values.");
+            ImGui::TextUnformatted(tr("The front, side and rear plates the game uses for the vehicle's nominal armor values."));
             ImGui::PopTextWrapPos();
             ImGui::EndTooltip();
         }
@@ -952,23 +972,23 @@ void Viewer::modelPanel(Context& ctx, float top) {
 
     ui.separator();
     if (pen) {
-        ui.header("Result from this view");
+        ui.header(tr("Result from this view"));
         float c[3];
         int legendHover = -1;
         chanceColor(1, c);
-        if (ui.legendRow(c, "Penetrates")) legendHover = kPenYes;
+        if (ui.legendRow(c, tr("Penetrates"))) legendHover = kPenYes;
         chanceColor(0.5f, c);
-        if (ui.legendRow(c, "May penetrate (spread \xc2\xb1" "25%)")) legendHover = kPenMaybe;
+        if (ui.legendRow(c, tr("May penetrate (spread \xc2\xb1" "25%)"))) legendHover = kPenMaybe;
         chanceColor(0, c);
-        if (ui.legendRow(c, "Won't penetrate")) legendHover = kPenNo;
-        if (ui.legendRow(kRicochetColor, "Ricochet")) legendHover = kPenRicochet;
-        if (ui.legendRow(kNoDamageColor, "No damage (spaced armor, tracks, misses)")) legendHover = kPenNoDamage;
+        if (ui.legendRow(c, tr("Won't penetrate"))) legendHover = kPenNo;
+        if (ui.legendRow(kRicochetColor, tr("Ricochet"))) legendHover = kPenRicochet;
+        if (ui.legendRow(kNoDamageColor, tr("No damage (spaced armor, tracks, misses)"))) legendHover = kPenNoDamage;
         legendHover_ = legendHover;
         ui.space(12);
         ImGui::PushFont(ctx.fonts.ui, 14 * rem);
         ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(142, 134, 125, 190));
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ui.width());
-        ImGui::TextUnformatted("Shots come from the camera. Rotate the model to change the angle.");
+        ImGui::TextUnformatted(tr("Shots come from the camera. Rotate the model to change the angle."));
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
         ImGui::PopFont();
@@ -978,7 +998,7 @@ void Viewer::modelPanel(Context& ctx, float top) {
         ImGui::PopStyleVar(3);
         return;
     }
-    ui.header("Armor");
+    ui.header(tr("Armor"));
     // the fixed rows only when the model has such groups
     bool hasZero = false, hasModule = false;
     for (auto& g : groups_) {
@@ -997,18 +1017,18 @@ void Viewer::modelPanel(Context& ctx, float top) {
         float c[3];
         gradient(distinct_.size() > 1 ? (float)r / (distinct_.size() - 1) : 0, c);
         char t[32];
-        snprintf(t, sizeof t, "%g mm", distinct_[r]);
+        snprintf(t, sizeof t, tr("%g mm"), distinct_[r]);
         if (ui.legendRow(c, t)) legendHover = (int)r;
     }
-    if (hasZero && ui.legendRow(kZeroColor, "0 mm (no armor)")) legendHover = (int)distinct_.size();
-    if (hasModule && ui.legendRow(kModuleColor, "Module (not armor)")) legendHover = (int)distinct_.size() + 1;
+    if (hasZero && ui.legendRow(kZeroColor, tr("0 mm (no armor)"))) legendHover = (int)distinct_.size();
+    if (hasModule && ui.legendRow(kModuleColor, tr("Module (not armor)"))) legendHover = (int)distinct_.size() + 1;
     legendHover_ = legendHover;
     ImGui::EndChild();
 
     ui.space(12);
     ImGui::PushFont(ctx.fonts.ui, 14 * rem);
     ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(142, 134, 125, 190));
-    ImGui::TextUnformatted("Drag: rotate | right-drag: pan | wheel: zoom");
+    ImGui::TextUnformatted(tr("Drag: rotate | right-drag: pan | wheel: zoom"));
     ImGui::PopStyleColor();
     ImGui::PopFont();
     ui.space(12);
@@ -1047,12 +1067,12 @@ void Viewer::attackerPicker(Context& ctx, float rem, float right, float top) {
         ImGui::PushFont(ctx.fonts.ui, 16 * rem);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##find", "Search vehicles", attackerSearch_, sizeof attackerSearch_);
+        ImGui::InputTextWithHint("##find", tr("Search vehicles"), attackerSearch_, sizeof attackerSearch_);
 
         // filters: tier, class, nation
-        static const char* tiers[] = {"All tiers", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"};
+        const char* tiers[] = {tr("All tiers"), "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"};
         static const char* classes[] = {"All classes", "LT", "MT", "HT", "TD", "SPG"};
-        static const char* classNames[] = {"All classes", "Light tanks", "Medium tanks", "Heavy tanks", "Tank destroyers", "SPGs"};
+        const char* classNames[] = {tr("All classes"), tr("Light tanks"), tr("Medium tanks"), tr("Heavy tanks"), tr("Tank destroyers"), tr("SPGs")};
         float fw = (ImGui::GetContentRegionAvail().x - 12 * rem) / 3;
         ImGui::SetNextItemWidth(fw);
         ImGui::Combo("##tier", &filterTier_, tiers, IM_ARRAYSIZE(tiers));
@@ -1061,9 +1081,9 @@ void Viewer::attackerPicker(Context& ctx, float rem, float right, float top) {
         ImGui::Combo("##class", &filterClass_, classNames, IM_ARRAYSIZE(classNames));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(fw);
-        std::string nationLabel = filterNation_ > 0 && filterNation_ <= (int)g.nations.size() ? g.nationName(g.nations[filterNation_ - 1]) : "All nations";
+        std::string nationLabel = filterNation_ > 0 && filterNation_ <= (int)g.nations.size() ? g.nationName(g.nations[filterNation_ - 1]) : tr("All nations");
         if (ImGui::BeginCombo("##nation", nationLabel.c_str())) {
-            if (ImGui::Selectable("All nations", filterNation_ == 0)) filterNation_ = 0;
+            if (ImGui::Selectable(tr("All nations"), filterNation_ == 0)) filterNation_ = 0;
             for (size_t i = 0; i < g.nations.size(); ++i)
                 if (ImGui::Selectable(g.nationName(g.nations[i]).c_str(), filterNation_ == (int)i + 1)) filterNation_ = (int)i + 1;
             ImGui::EndCombo();
@@ -1110,7 +1130,7 @@ void Viewer::attackerPicker(Context& ctx, float rem, float right, float top) {
             ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             if (hov || sel) dl->AddRectFilled(a, b, IM_COL32(237, 230, 217, hov ? 26 : 14), 2 * rem);
             float x = a.x + 8 * rem, cy = (a.y + b.y) / 2;
-            const Texture& cls = ctx.textures.get(*g.pkgs, classIconPath(v.cls, false));
+            const Texture& cls = classIcon(ctx, v.cls, false);
             if (cls.valid()) dl->AddImage(cls.id(), ImVec2(x, cy - 9 * rem), ImVec2(x + 18 * rem, cy + 9 * rem));
             x += 24 * rem;
             const char* tier = romanTier(v.tier);
@@ -1130,7 +1150,7 @@ void Viewer::attackerPicker(Context& ctx, float rem, float right, float top) {
                 ImGui::CloseCurrentPopup();
             }
         }
-        if (!shown) ImGui::TextDisabled("No vehicles found");
+        if (!shown) ImGui::TextDisabled("%s", tr("No vehicles found"));
         ImGui::EndChild();
         ImGui::PopFont();
         ImGui::EndPopup();
@@ -1153,37 +1173,39 @@ void Viewer::penetrationTooltip(Context& ctx) {
     ImGui::BeginTooltip();
     ImGui::PushFont(ctx.fonts.bold, 16);
     const char* part = !r.plates.empty() ? groups_[r.plates[0].group].part.c_str() : groups_[hover_].part.c_str();
-    ImGui::TextUnformatted(part);
+    ImGui::TextUnformatted(tr(part));
     ImGui::PopFont();
     if (!s) {
-        ImGui::TextUnformatted("Choose a shell");
+        ImGui::TextUnformatted(tr("Choose a shell"));
     } else if (r.plates.empty()) {
-        ImGui::TextUnformatted("No armor in the way");
+        ImGui::TextUnformatted(tr("No armor in the way"));
     } else {
         int last = r.stopPlate >= 0 ? r.stopPlate : (int)r.plates.size() - 1;
         for (int i = 0; i <= last && i < (int)r.plates.size(); ++i) {
             const wot::Plate& p = r.plates[i];
-            ImGui::Text("%s%s%g mm at %.0f\xc2\xb0, effective %.0f mm", i ? "then " : "", p.spaced ? "spaced " : "", p.thickness, p.angle, p.effective);
+            char line[160];
+            snprintf(line, sizeof line, tr("%g mm at %.0f\xc2\xb0, effective %.0f mm"), p.thickness, p.angle, p.effective);
+            ImGui::Text("%s%s%s", i ? tr("then ") : "", p.spaced ? tr("spaced ") : "", line);
         }
         float sum = 0;
         for (int i = 0; i <= last && i < (int)r.plates.size(); ++i) sum += r.plates[i].effective;
-        if (last > 0) ImGui::Text("Effective in total: %.0f mm", sum);
-        ImGui::Text("Penetration: %.0f mm (%.0f-%.0f)", s->piercingAt(distance_), s->piercingAt(distance_) * 0.75f, s->piercingAt(distance_) * 1.25f);
+        if (last > 0) ImGui::Text(tr("Effective in total: %.0f mm"), sum);
+        ImGui::Text(tr("Penetration: %.0f mm (%.0f-%.0f)"), s->piercingAt(distance_), s->piercingAt(distance_) * 0.75f, s->piercingAt(distance_) * 1.25f);
         float col[3];
         switch (r.outcome) {
         case wot::Outcome::Penetrates:
             chanceColor(r.chance, col);
-            ImGui::TextColored(ImVec4(col[0] * 1.3f, col[1] * 1.3f, col[2] * 1.3f, 1), "Penetrates: %.0f%% chance", r.chance * 100);
+            ImGui::TextColored(ImVec4(col[0] * 1.3f, col[1] * 1.3f, col[2] * 1.3f, 1), tr("Penetrates: %.0f%% chance"), r.chance * 100);
             break;
         case wot::Outcome::Blocked:
-            ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "Won't penetrate");
+            ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "%s", tr("Won't penetrate"));
             break;
         case wot::Outcome::Ricochet:
-            ImGui::TextColored(ImVec4(kRicochetColor[0] * 1.2f, kRicochetColor[1] * 1.2f, kRicochetColor[2] * 1.2f, 1), "Ricochet");
+            ImGui::TextColored(ImVec4(kRicochetColor[0] * 1.2f, kRicochetColor[1] * 1.2f, kRicochetColor[2] * 1.2f, 1), "%s", tr("Ricochet"));
             break;
         case wot::Outcome::NoDamage:
-            ImGui::TextColored(ImVec4(0.75f, 0.78f, 0.80f, 1), r.stopPlate >= 0 ? "No damage: stopped by spaced armor or tracks"
-                                                                                : "No damage: misses the main armor");
+            ImGui::TextColored(ImVec4(0.75f, 0.78f, 0.80f, 1), "%s", r.stopPlate >= 0 ? tr("No damage: stopped by spaced armor or tracks")
+                                                                                      : tr("No damage: misses the main armor"));
             break;
         }
     }

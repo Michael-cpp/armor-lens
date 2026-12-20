@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "gamedir.h"
+#include "i18n.h"
 #include "imgui.h"
 #include "localization.h"
 #include "pkg.h"
@@ -45,8 +46,21 @@ struct Context {
 // Icon paths in the game packages.
 std::string vehicleIconPath(const wot::VehicleInfo& v);   // x120x96 render
 std::string vehicleIconFallback(const wot::VehicleInfo& v);
-std::string classIconPath(const std::string& cls, bool elite);  // cls: LT, MT, HT, TD, SPG
+// Images that sit at different paths in Wargaming and Lesta clients: the first one found.
+const Texture& nationFlag(Context& ctx, const std::string& nation, TexEffect effect = TexEffect::None);  // 3:2
+const Texture& classIcon(Context& ctx, const std::string& cls, bool elite);  // cls: LT, MT, HT, TD, SPG
+std::vector<std::string> nationFlagPaths(const std::string& nation);
+std::vector<std::string> classIconPaths(const std::string& cls, bool elite);
+
+// Game images the app draws, each with its paths in Wargaming and Lesta clients, for
+// --check-all. `fallback`: the app has a replacement (its own drawing, a gradient, another font).
+struct AssetCheck { std::string name; std::vector<std::string> paths; bool fallback; };
+std::vector<AssetCheck> assetChecks(const std::vector<std::string>& nations);
 const char* className(const std::string& cls);                  // "Heavy tank", ...
 const char* romanTier(int tier);
+
+// Case mapping for UTF-8 text: ASCII, Latin-1 letters and Cyrillic (Russian client names).
+std::string upperUtf8(const std::string& s);
+std::string lowerUtf8(const std::string& s);
 
 }  // namespace app

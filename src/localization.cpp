@@ -34,7 +34,11 @@ const std::unordered_map<std::string, std::string>& Localizer::domain(const std:
     if (it != domains_.end()) return it->second;
     auto& cat = domains_[name];
     namespace fs = std::filesystem;
-    fs::path p = fs::u8path(gameDir_) / "res" / "text" / "lc_messages" / (name + ".mo");
+    fs::path text = fs::u8path(gameDir_) / "res" / "text";
+    fs::path p = text / "lc_messages" / (name + ".mo");
+    std::error_code ec;
+    if (!language_.empty() && fs::exists(text / fs::u8path(language_) / "lc_messages" / (name + ".mo"), ec))
+        p = text / fs::u8path(language_) / "lc_messages" / (name + ".mo");
     std::ifstream in(p, std::ios::binary);
     if (in) {
         std::stringstream ss;

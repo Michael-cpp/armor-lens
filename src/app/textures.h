@@ -35,7 +35,7 @@ public:
     // invalid texture (and are not retried).
     const Texture& get(const wot::PackageSet& pkgs, const std::string& path);
     // The first path that exists.
-    const Texture& first(const wot::PackageSet& pkgs, std::initializer_list<std::string> paths);
+    const Texture& first(const wot::PackageSet& pkgs, const std::vector<std::string>& paths, TexEffect effect = TexEffect::None);
     void clear();
 
 private:

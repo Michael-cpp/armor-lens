@@ -110,14 +110,15 @@ std::string openGame(const std::string& dir) {
         g->pkgs = std::make_unique<wot::PackageSet>(dir);
         g->vehicles = wot::listVehicles(*g->pkgs);
         for (auto& v : g->vehicles) g->byId[v.id] = &v;
-        g->text = wot::Localizer(dir);
-        for (auto& n : wot::gameNationOrder()) {
+        g->text = wot::Localizer(dir, install.textFolder);
+        setLanguageFor(install.language);  // the app's own labels follow the client's language
+        for (auto& n : wot::clientNationOrder(*g->pkgs)) {
             bool has = std::any_of(g->vehicles.begin(), g->vehicles.end(), [&](const wot::VehicleInfo& v) { return v.nation == n; });
             if (!has) continue;
             g->nations.push_back(n);
             g->trees[n] = wot::loadNationTree(*g->pkgs, n);
         }
-        if (g->nations.empty()) return "No vehicles found in this game folder.";
+        if (g->nations.empty()) return tr("No vehicles found in this game folder.");
         S.ctx.textures.clear();
         S.ctx.game = std::move(g);
         S.tree.reset();
@@ -179,7 +180,11 @@ const ImU32 kTextPrimary = IM_COL32(236, 232, 224, 255);
 const ImU32 kTextSecondary = IM_COL32(178, 175, 171, 255);
 const ImU32 kTextMuted = IM_COL32(140, 138, 134, 255);
 
-ImFont* baseFont() { return ImGui::GetIO().Fonts->Fonts[0]; }  // the built-in vector font
+// The built-in vector font; it has no Cyrillic, so Russian labels use the game's Warhelios.
+ImFont* baseFont() {
+    if (currentLanguage() != Language::English && S.ctx.fonts.ui) return S.ctx.fonts.ui;
+    return ImGui::GetIO().Fonts->Fonts[0];
+}
 
 void textAt(ImDrawList* dl, float size, ImVec2 p, ImU32 col, const char* t) { dl->AddText(baseFont(), size, p, col, t); }
 ImVec2 textSize(float size, const char* t) { return baseFont()->CalcTextSizeA(size, FLT_MAX, 0, t); }
@@ -298,7 +303,7 @@ void setupScreen() {
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     ImDrawList* bg = ImGui::GetBackgroundDrawList();
     ui::background(bg, W, H);
-    ui::topBar(bg, W, "SETTINGS");
+    ui::topBar(bg, W, tr("SETTINGS"));
 
     const float panelW = std::min(680.0f, W - 80), pad = 32, inner = panelW - 2 * pad;
     ImGui::SetNextWindowPos(ImVec2(W / 2, (H + 44) / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -315,40 +320,46 @@ void setupScreen() {
 
     // title
     ImVec2 p = ImGui::GetCursorScreenPos();
-    ui::textAt(dl, 28, p, ui::kTextPrimary, "SETTINGS");
-    ui::textAt(dl, 14, ImVec2(p.x, p.y + 42), ui::kTextMuted, "World of Tanks armor collision model viewer");
+    ui::textAt(dl, 28, p, ui::kTextPrimary, tr("SETTINGS"));
+    ui::textAt(dl, 14, ImVec2(p.x, p.y + 42), ui::kTextMuted, tr("Armor collision model viewer"));
     ImGui::Dummy(ImVec2(inner, 42 + 16));
     ui::divider(inner);
     ImGui::Dummy(ImVec2(0, 4));
 
     // game folder
-    ui::label("GAME FOLDER");
+    ui::label(tr("GAME FOLDER"));
     const float rowH = 36, browseW = 120;
     bool enter = ui::field("##dir", S.dirBuf, sizeof S.dirBuf, inner - browseW - 10, rowH);
     ImGui::SameLine();
-    if (ui::button("##browse", "BROWSE...", ImVec2(browseW, rowH), false)) {
+    if (ui::button("##browse", tr("BROWSE..."), ImVec2(browseW, rowH), false)) {
         bool available = true;
-        std::string picked = pickFolder("Select your World of Tanks folder", S.dirBuf, &available);
+        std::string picked = pickFolder(tr("Select your game folder"), S.dirBuf, &available);
         if (!picked.empty()) snprintf(S.dirBuf, sizeof S.dirBuf, "%s", picked.c_str());
-        S.pickerNote = available ? "" : "No folder dialog is available on this system (install zenity or kdialog). Type the path instead.";
+        S.pickerNote = available ? "" : tr("No folder dialog is available on this system (install zenity or kdialog). Type the path instead.");
     }
     if (!S.pickerNote.empty()) ui::status(IM_COL32(235, 180, 90, 255), S.pickerNote, inner);
     if (S.check.ok) {
-        std::string what = "Found: World of Tanks";
-        if (!S.check.realm.empty()) what += " " + S.check.realm;
+        std::string game = S.check.lesta ? tr("Mir Tankov") : "World of Tanks";
+        if (!S.check.realm.empty()) game += " " + S.check.realm;
+        char buf[256];
+        snprintf(buf, sizeof buf, tr("Found: %s"), game.c_str());
+        std::string what = buf;
         if (!S.check.version.empty()) what += ", " + S.check.version;
-        if (!S.check.language.empty()) what += ", language " + S.check.language;
+        if (!S.check.language.empty()) {
+            snprintf(buf, sizeof buf, tr("language %s"), S.check.language.c_str());
+            what += std::string(", ") + buf;
+        }
         ui::status(IM_COL32(126, 200, 110, 255), what, inner);
     } else if (S.dirBuf[0]) {
         ui::status(IM_COL32(232, 96, 74, 255), S.check.error, inner);
     } else {
-        ui::status(ui::kTextMuted, "Select the folder that contains res/packages.", inner);
+        ui::status(ui::kTextMuted, tr("Select the folder that contains res/packages."), inner);
     }
 
     // detected installations
     if (!S.detected.empty()) {
         ImGui::Dummy(ImVec2(0, 2));
-        ui::label("FOUND ON THIS COMPUTER");
+        ui::label(tr("FOUND ON THIS COMPUTER"));
         for (size_t i = 0; i < S.detected.size(); ++i) {
             const std::string& d = S.detected[i];
             ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + inner, a.y + 32);
@@ -373,10 +384,10 @@ void setupScreen() {
     ImGui::SetCursorPosX(x);
     bool cancel = false;
     if (S.setupCanCancel) {
-        cancel = ui::button("##cancel", "CANCEL", ImVec2(bw, bh), false) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+        cancel = ui::button("##cancel", tr("CANCEL"), ImVec2(bw, bh), false) || ImGui::IsKeyPressed(ImGuiKey_Escape);
         ImGui::SameLine();
     }
-    bool go = ui::button("##continue", "CONTINUE", ImVec2(bw, bh), true, S.check.ok) || (enter && S.check.ok);
+    bool go = ui::button("##continue", tr("CONTINUE"), ImVec2(bw, bh), true, S.check.ok) || (enter && S.check.ok);
     ImGui::End();
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(4);
@@ -449,8 +460,8 @@ void frame() {
             S.tree.settingsRequested = false;
             enterSetup(true);
         }
-        if (!S.openError.empty()) ImGui::OpenPopup("Cannot open vehicle");
-        if (ImGui::BeginPopupModal("Cannot open vehicle", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (!S.openError.empty()) ImGui::OpenPopup(tr("Cannot open vehicle"));
+        if (ImGui::BeginPopupModal(tr("Cannot open vehicle"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(S.openError.c_str());
             if (ImGui::Button("OK", ImVec2(100, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 S.openError.clear();
@@ -537,10 +548,16 @@ int checkAll(const std::string& gameDir) {
             if ((i + 1) % 100 == 0) { printf("  %zu / %zu\n", i + 1, vehicles.size()); fflush(stdout); }
         }
 
-        // tech tree layouts: every node and line must name a known vehicle
+        // tech tree layouts: every nation with vehicles has one, and every node and line names a
+        // known vehicle
         size_t treeNodes = 0, treeProblems = 0;
-        for (auto& n : wot::gameNationOrder()) {
+        std::vector<std::string> nations;
+        for (auto& n : wot::clientNationOrder(pkgs)) {
+            bool has = std::any_of(vehicles.begin(), vehicles.end(), [&](const wot::VehicleInfo& v) { return v.nation == n; });
+            if (!has) continue;
+            nations.push_back(n);
             wot::NationTree t = wot::loadNationTree(pkgs, n);
+            if (t.research.nodes.empty()) { ++treeProblems; printf("TREE    %-8s no research tree layout\n", n.c_str()); }
             for (const wot::TreeLayout* l : {&t.research, &t.premium})
                 for (auto& node : l->nodes) {
                     ++treeNodes;
@@ -553,10 +570,26 @@ int checkAll(const std::string& gameDir) {
                 }
         }
 
+        // the game images the app draws: a missing one without a fallback is a problem
+        size_t assetMissing = 0, assetFallback = 0;
+        for (auto& a : assetChecks(nations)) {
+            std::vector<uint8_t> data;
+            bool found = std::any_of(a.paths.begin(), a.paths.end(), [&](const std::string& p) { return pkgs.find(p, data); });
+            if (found) continue;
+            (a.fallback ? assetFallback : assetMissing)++;
+            printf("%s %s\n", a.fallback ? "ASSET   fallback used:" : "ASSET   MISSING:", a.name.c_str());
+        }
+        size_t iconsMissing = 0;
+        for (auto& v : vehicles) {
+            std::vector<uint8_t> data;
+            if (!pkgs.find(vehicleIconPath(v), data) && !pkgs.find(vehicleIconFallback(v), data)) ++iconsMissing;
+        }
+
         printf("\n%zu vehicles: %zu ok, %zu without collision files, %zu failed\n", vehicles.size(), ok, missing, failed);
         printf("%zu collision files, %zu triangles decoded\n", files, tris);
         printf("%zu tech tree nodes, %zu problems\n", treeNodes, treeProblems);
-        bool bad = failed || treeProblems;
+        printf("game images: %zu missing, %zu replaced by a fallback; %zu vehicles without an icon\n", assetMissing, assetFallback, iconsMissing);
+        bool bad = failed || treeProblems || assetMissing;
         printf("%s\n", bad ? "RESULT: FAILED" : "RESULT: OK");
         fflush(stdout);
         return bad ? 1 : 0;

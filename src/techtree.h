@@ -1,5 +1,6 @@
-// Tech tree layouts as the game draws them: gui/flash/techtree/<nation>-tree.xml (research tree)
-// and <nation>-premium.xml. Each vehicle sits in a grid cell; the column is the tier.
+// Tech tree layouts as the game draws them: <nation>-tree.xml (research tree) and
+// <nation>-premium.xml, in gui/flash/techtree/ (Wargaming clients) or gui/techtree/ (Lesta).
+// Each vehicle sits in a grid cell; the column is the tier.
 #pragma once
 #include <string>
 #include <vector>
@@ -27,6 +28,9 @@ struct NationTree {
 
 // Nations in the order the game's tech tree shows them.
 const std::vector<std::string>& gameNationOrder();
+
+// gameNationOrder(), then any other nation the client's tree-shared.xml lists (e.g. intunion).
+std::vector<std::string> clientNationOrder(const PackageSet& pkgs);
 
 // Loads both layouts of a nation; a missing premium layout gives an empty one.
 NationTree loadNationTree(const PackageSet& pkgs, const std::string& nation);

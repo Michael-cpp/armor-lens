@@ -67,6 +67,7 @@ endif()
 add_executable(armor-lens
   src/app/app.cpp
   src/app/context.cpp
+  src/app/i18n.cpp
   src/app/tree_view.cpp
   src/app/viewer.cpp
   src/app/folder_picker.cpp

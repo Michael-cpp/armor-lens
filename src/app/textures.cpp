@@ -84,10 +84,10 @@ const Texture& TextureCache::get(const wot::PackageSet& pkgs, const std::string&
     return t;
 }
 
-const Texture& TextureCache::first(const wot::PackageSet& pkgs, std::initializer_list<std::string> paths) {
+const Texture& TextureCache::first(const wot::PackageSet& pkgs, const std::vector<std::string>& paths, TexEffect effect) {
     const Texture* last = nullptr;
     for (auto& p : paths) {
-        last = &get(pkgs, p);
+        last = &get(pkgs, p, effect);
         if (last->valid()) return *last;
     }
     return *last;

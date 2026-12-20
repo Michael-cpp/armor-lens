@@ -9,6 +9,15 @@ namespace wot {
 
 namespace {
 
+// Where the client keeps its tech tree layouts.
+const char* kTreeFolders[] = {"gui/flash/techtree/", "gui/techtree/"};
+
+bool findTreeFile(const PackageSet& pkgs, const std::string& name, std::vector<uint8_t>& data) {
+    for (auto f : kTreeFolders)
+        if (pkgs.find(f + name, data)) return true;
+    return false;
+}
+
 TreeLayout readLayout(const XmlNode& root) {
     TreeLayout t;
     if (auto g = root.child("grid")) {
@@ -44,12 +53,26 @@ const std::vector<std::string>& gameNationOrder() {
     return order;
 }
 
+std::vector<std::string> clientNationOrder(const PackageSet& pkgs) {
+    std::vector<std::string> order = gameNationOrder();
+    std::vector<uint8_t> data;
+    if (findTreeFile(pkgs, "tree-shared.xml", data)) {
+        auto xml = parsePackedXml(data);
+        if (auto list = xml->child("available-nations"))
+            for (auto& n : list->children) {
+                std::string nation = n->text();
+                if (!nation.empty() && std::find(order.begin(), order.end(), nation) == order.end()) order.push_back(nation);
+            }
+    }
+    return order;
+}
+
 NationTree loadNationTree(const PackageSet& pkgs, const std::string& nation) {
     NationTree t;
     t.nation = nation;
     std::vector<uint8_t> data;
-    if (pkgs.find("gui/flash/techtree/" + nation + "-tree.xml", data)) t.research = readLayout(*parsePackedXml(data));
-    if (pkgs.find("gui/flash/techtree/" + nation + "-premium.xml", data)) t.premium = readLayout(*parsePackedXml(data));
+    if (findTreeFile(pkgs, nation + "-tree.xml", data)) t.research = readLayout(*parsePackedXml(data));
+    if (findTreeFile(pkgs, nation + "-premium.xml", data)) t.premium = readLayout(*parsePackedXml(data));
     return t;
 }
 

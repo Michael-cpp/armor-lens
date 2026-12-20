@@ -24,6 +24,7 @@ add_library(armor-lens-core STATIC
   src/havok_tag.cpp
   src/collision.cpp
   src/vehicle.cpp
+  src/ballistics.cpp
   src/techtree.cpp
   src/localization.cpp
   src/gamedir.cpp

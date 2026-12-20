@@ -10,11 +10,20 @@
 
 namespace wot {
 
+struct Shot {                            // one shell a gun fires (guns.xml shots/<shell>)
+    std::string shell;                    // shell name, a key of the nation's components/shells.xml
+    float piercing[2] = {0, 0};           // mm at 100 m and at 500 m
+    float speed = 0, maxDistance = 0;     // m/s, m
+};
+
 struct Component {
     std::string name;                     // e.g. Turret_1_A69_T110E5
+    std::string userString;               // "#usa_vehicles:..." in-game name (see Localizer), may be empty
     std::string mesh;                     // havok path (key into a MeshCache)
     std::map<std::string, float> armor;   // armor group -> mm
     std::vector<std::string> primary;     // primaryArmor groups
+    std::vector<std::string> spaced;      // armor groups with vehicleDamageFactor 0 (screens, mantlets)
+    std::vector<Shot> shots;              // guns only
     float position[3] = {0, 0, 0};        // chassis: hullPosition, hull: turretPosition, turret: gunPosition
     std::vector<Component> guns;          // turrets only
 };
@@ -57,6 +66,7 @@ struct ArmorGroup {
     std::string name;          // armor_N, leftTrack, gun, surveyingDevice, ...
     float thickness = -1;      // mm, -1 if the group has no armor value (internal module)
     bool primary = false;
+    bool spaced = false;       // spaced armor: absorbs the shell but takes no hit points (tracks too)
     uint32_t matKind = 0;
     std::vector<Vec3> vertices;  // 3 per triangle
 };

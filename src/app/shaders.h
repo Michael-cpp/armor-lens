@@ -2,7 +2,7 @@
 //
 // Uniform block (vertex stage, slot 0): float4 vs_params[6]
 //   [0..3] model-view-projection matrix columns
-//   [4]    x: hovered group id (-1 = none), y: highlight strength
+//   [4]    x: hovered group id (-1 = none), y: highlight strength, z: hovered legend key (-1 = none)
 //   [5]    xyz: light direction (world space)
 //
 // The mesh is drawn unindexed with a per-triangle (flat) normal, so lighting is computed in the
@@ -24,13 +24,13 @@ uniform vec4 vs_params[6];
 layout(location=0) in vec3 pos;
 layout(location=1) in vec3 nrm;
 layout(location=2) in vec3 col;
-layout(location=3) in float gid;
+layout(location=3) in vec2 gid;  // x: group id, y: legend key
 out vec3 v_col;
 void main() {
     gl_Position = vs_params[0] * pos.x + vs_params[1] * pos.y + vs_params[2] * pos.z + vs_params[3];
     vec3 n = normalize(nrm);
     float shade = 0.35 + 0.65 * abs(dot(n, vs_params[5].xyz));
-    float hi = abs(gid - vs_params[4].x) < 0.5 ? vs_params[4].y : 0.0;
+    float hi = (abs(gid.x - vs_params[4].x) < 0.5 || abs(gid.y - vs_params[4].z) < 0.5) ? vs_params[4].y : 0.0;
     v_col = mix(col * shade, vec3(1.0), hi);
 }
 )";
@@ -54,14 +54,14 @@ void main() { frag_color = vec4(0.0, 0.0, 0.0, 0.35); }
 // ------------------------------------------------------------------ HLSL (Windows, D3D11)
 static const char* kMeshVsHlsl = R"(
 cbuffer params : register(b0) { float4 vs_params[6]; };
-struct vs_in { float3 pos : TEXCOORD0; float3 nrm : TEXCOORD1; float3 col : TEXCOORD2; float gid : TEXCOORD3; };
+struct vs_in { float3 pos : TEXCOORD0; float3 nrm : TEXCOORD1; float3 col : TEXCOORD2; float2 gid : TEXCOORD3; };
 struct vs_out { float3 col : TEXCOORD0; float4 pos : SV_Position; };
 vs_out main(vs_in i) {
     vs_out o;
     o.pos = vs_params[0] * i.pos.x + vs_params[1] * i.pos.y + vs_params[2] * i.pos.z + vs_params[3];
     float3 n = normalize(i.nrm);
     float shade = 0.35 + 0.65 * abs(dot(n, vs_params[5].xyz));
-    float hi = abs(i.gid - vs_params[4].x) < 0.5 ? vs_params[4].y : 0.0;
+    float hi = (abs(i.gid.x - vs_params[4].x) < 0.5 || abs(i.gid.y - vs_params[4].z) < 0.5) ? vs_params[4].y : 0.0;
     o.col = lerp(i.col * shade, float3(1.0, 1.0, 1.0), hi);
     return o;
 }
@@ -84,14 +84,14 @@ static const char* kMeshMsl = R"(
 #include <metal_stdlib>
 using namespace metal;
 struct params_t { float4 vs_params[6]; };
-struct vs_in { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float3 col [[attribute(2)]]; float gid [[attribute(3)]]; };
+struct vs_in { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float3 col [[attribute(2)]]; float2 gid [[attribute(3)]]; };
 struct vs_out { float4 pos [[position]]; float3 col; };
 vertex vs_out vs_main(vs_in i [[stage_in]], constant params_t& p [[buffer(0)]]) {
     vs_out o;
     o.pos = p.vs_params[0] * i.pos.x + p.vs_params[1] * i.pos.y + p.vs_params[2] * i.pos.z + p.vs_params[3];
     float3 n = normalize(i.nrm);
     float shade = 0.35 + 0.65 * abs(dot(n, p.vs_params[5].xyz));
-    float hi = abs(i.gid - p.vs_params[4].x) < 0.5 ? p.vs_params[4].y : 0.0;
+    float hi = (abs(i.gid.x - p.vs_params[4].x) < 0.5 || abs(i.gid.y - p.vs_params[4].z) < 0.5) ? p.vs_params[4].y : 0.0;
     o.col = mix(i.col * shade, float3(1.0), hi);
     return o;
 }

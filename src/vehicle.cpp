@@ -43,6 +43,9 @@ std::string nationOf(const std::string& defPath) {  // scripts/item_defs/vehicle
 // definition from components/*.xml, used for whatever the vehicle file leaves out.
 void readComponent(const XmlNode& node, const XmlNode* fallback, Component& c) {
     c.name = node.name;
+    const XmlNode* us = node.child("userString");
+    if (!us && fallback) us = fallback->child("userString");
+    if (us) c.userString = us->text();
     const XmlNode* hit = node.path("hitTester/collisionModelClient");
     if (!hit && fallback) hit = fallback->path("hitTester/collisionModelClient");
     if (!hit) throw std::runtime_error("component " + node.name + " has no hitTester/collisionModelClient");
@@ -56,10 +59,25 @@ void readComponent(const XmlNode& node, const XmlNode* fallback, Component& c) {
         for (auto& g : armor->children) {
             float v;
             if (sscanf(g->text().c_str(), "%f", &v) == 1) c.armor[g->name] = v;
+            if (auto f = g->child("vehicleDamageFactor"); f && atof(f->text().c_str()) == 0) c.spaced.push_back(g->name);
         }
     const XmlNode* prim = node.child("primaryArmor");
     if (!prim && fallback) prim = fallback->child("primaryArmor");
     if (prim) c.primary = split(prim->text());
+    const XmlNode* shots = node.child("shots");
+    if (!shots && fallback) shots = fallback->child("shots");
+    if (shots)
+        for (auto& sn : shots->children) {
+            Shot s;
+            s.shell = sn->name;
+            if (auto n = sn->child("piercingPower")) {
+                int k = sscanf(n->text().c_str(), "%f %f", &s.piercing[0], &s.piercing[1]);
+                if (k == 1) s.piercing[1] = s.piercing[0];
+            }
+            if (auto n = sn->child("speed")) s.speed = (float)atof(n->text().c_str());
+            if (auto n = sn->child("maxDistance")) s.maxDistance = (float)atof(n->text().c_str());
+            c.shots.push_back(s);
+        }
 }
 
 }  // namespace
@@ -197,6 +215,8 @@ std::vector<ArmorGroup> assemble(const Vehicle& v, const MeshCache& meshes, size
             auto a = p.c->armor.find(m.name);
             if (a != p.c->armor.end()) grp.thickness = a->second;
             grp.primary = std::find(p.c->primary.begin(), p.c->primary.end(), m.name) != p.c->primary.end();
+            grp.spaced = std::find(p.c->spaced.begin(), p.c->spaced.end(), m.name) != p.c->spaced.end() ||
+                         m.name == "leftTrack" || m.name == "rightTrack";
             grp.vertices = m.vertices;
             for (auto& vx : grp.vertices) { vx.x += p.off.x; vx.y += p.off.y; vx.z += p.off.z; }
             out.push_back(std::move(grp));

@@ -1,6 +1,8 @@
 #include "context.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 
 #include "i18n.h"
